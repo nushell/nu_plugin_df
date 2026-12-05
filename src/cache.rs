@@ -3,7 +3,7 @@ use std::sync::{Mutex, MutexGuard};
 use std::time::SystemTime;
 
 use chrono::{DateTime, Utc};
-use log::debug;
+use log::trace;
 use nu_plugin::EngineInterface;
 use nu_protocol::{LabeledError, Span};
 use uuid::Uuid;
@@ -42,7 +42,7 @@ impl Cache {
         span: Span,
     ) -> Result<Option<CacheEntry>, LabeledError> {
         let mut lock = self.lock()?;
-        debug!("DataFusion plugin: inserting {id} into cache: {value:?}");
+        trace!("DataFusion plugin: inserting {id} into cache: {value:?}");
         engine.set_gc_disabled(true).map_err(LabeledError::from)?;
         let entry = CacheEntry {
             id,
@@ -64,7 +64,7 @@ impl Cache {
         Ok(lock.get_mut(id).map(|entry| {
             if increment {
                 entry.reference_count += 1;
-                debug!(
+                trace!(
                     "DataFusion plugin: incremented reference count for {id} to {}",
                     entry.reference_count
                 );
@@ -91,15 +91,15 @@ impl Cache {
 
         let removed = if force || remaining.unwrap_or_default() < 1 {
             let removed = lock.remove(id);
-            debug!("DataFusion plugin: removed {id} from cache: {removed:?}");
+            trace!("DataFusion plugin: removed {id} from cache: {removed:?}");
             removed
         } else {
-            debug!("DataFusion plugin: decremented reference count for {id}");
+            trace!("DataFusion plugin: decremented reference count for {id}");
             None
         };
 
         if lock.is_empty() {
-            debug!("DataFusion plugin: cache is empty, enabling GC");
+            trace!("DataFusion plugin: cache is empty, enabling GC");
             engine.set_gc_disabled(false).map_err(LabeledError::from)?;
         }
         Ok(removed)
