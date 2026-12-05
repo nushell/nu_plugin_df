@@ -1,4 +1,5 @@
-use datafusion::prelude::JoinType;
+use datafusion::common::Column;
+use datafusion::prelude::{DataFrame, Expr, JoinType, coalesce, col};
 use nu_plugin::{EngineInterface, EvaluatedCall, PluginCommand};
 use nu_protocol::{Example, LabeledError, PipelineData, Signature, SyntaxShape, Type, Value};
 
@@ -47,6 +48,12 @@ impl PluginCommand for Join {
                 None,
             )
             .named(
+                "suffix",
+                SyntaxShape::String,
+                "Suffix for right-side columns whose names clash with the left (default _x)",
+                Some('s'),
+            )
+            .named(
                 "type",
                 SyntaxShape::String,
                 "inner, left, right, full, semi, anti (default inner)",
@@ -92,16 +99,106 @@ impl PluginCommand for Join {
         };
         let join_type = parse_join_type(call.get_flag::<String>("type")?.as_deref(), span)?;
         let (left_on, right_on) = join_keys(call, span)?;
-        let left_refs: Vec<&str> = left_on.iter().map(String::as_str).collect();
-        let right_refs: Vec<&str> = right_on.iter().map(String::as_str).collect();
-        let out = left
-            .join(right, join_type, &left_refs, &right_refs, None)
+        let suffix = call
+            .get_flag::<String>("suffix")?
+            .unwrap_or_else(|| "_x".into());
+        let out = join_dataframes(left, right, join_type, &left_on, &right_on, &suffix)
             .map_err(|e| from_datafusion(e, span))?;
         Ok(PipelineData::value(
             NuDataFrame::new(out).cache_and_to_value(plugin, engine, span)?,
             None,
         ))
     }
+}
+
+const LEFT: &str = "left";
+const RIGHT: &str = "right";
+
+/// Joins two dataframes and returns a result with unique column names.
+///
+/// Dataframes built in memory are all scanned under DataFusion's placeholder
+/// table name, so each side gets its own alias. Otherwise a shared column such
+/// as `id` becomes a duplicate qualified field and the join fails.
+///
+/// The output then follows the polars plugin's conventions:
+/// * A right key with the same name as its left key is dropped. For right and
+///   full joins, the remaining key is `coalesce(left, right)`, so rows that
+///   exist only on the right keep their key.
+/// * Other right columns that clash with a left column get `suffix`.
+fn join_dataframes(
+    left: DataFrame,
+    right: DataFrame,
+    join_type: JoinType,
+    left_on: &[String],
+    right_on: &[String],
+    suffix: &str,
+) -> datafusion::error::Result<DataFrame> {
+    let left = left.alias(LEFT)?;
+    let right = right.alias(RIGHT)?;
+
+    let left_names: Vec<String> = left
+        .schema()
+        .fields()
+        .iter()
+        .map(|f| f.name().clone())
+        .collect();
+    let right_names: Vec<String> = right
+        .schema()
+        .fields()
+        .iter()
+        .map(|f| f.name().clone())
+        .collect();
+
+    let left_col = |name: &str| col(Column::new(Some(LEFT), name));
+    let right_col = |name: &str| col(Column::new(Some(RIGHT), name));
+
+    let on: Vec<Expr> = left_on
+        .iter()
+        .zip(right_on)
+        .map(|(l, r)| left_col(l).eq(right_col(r)))
+        .collect();
+    let joined = left.join_on(right, join_type, on)?;
+
+    // Semi and anti joins only produce left-side columns.
+    if !matches!(
+        join_type,
+        JoinType::Inner | JoinType::Left | JoinType::Right | JoinType::Full
+    ) {
+        return Ok(joined);
+    }
+
+    let is_shared_key = |name: &str| {
+        left_on
+            .iter()
+            .zip(right_on)
+            .any(|(l, r)| l == name && r == name)
+    };
+    let coalesce_keys = matches!(join_type, JoinType::Right | JoinType::Full);
+
+    let mut projection: Vec<Expr> = left_names
+        .iter()
+        .map(|name| {
+            if coalesce_keys && is_shared_key(name) {
+                coalesce(vec![left_col(name), right_col(name)]).alias(name)
+            } else {
+                left_col(name).alias(name)
+            }
+        })
+        .collect();
+
+    for name in &right_names {
+        if is_shared_key(name) {
+            continue;
+        }
+        let expr = right_col(name);
+        projection.push(if left_names.contains(name) {
+            expr.alias(format!("{name}{suffix}"))
+        } else {
+            expr.alias(name)
+        });
+    }
+
+    joined.select(projection)
 }
 
 fn parse_join_type(
@@ -147,5 +244,97 @@ fn join_keys(
             "missing join keys",
             "pass --on [col ...] or both --left-on and --right-on",
         )),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use datafusion::arrow::array::{Int64Array, RecordBatch, StringArray};
+    use datafusion::arrow::datatypes::{DataType, Field, Schema};
+    use datafusion::prelude::SessionContext;
+    use std::sync::Arc;
+
+    use super::*;
+
+    fn df(ctx: &SessionContext, xs: Vec<i64>, ys: Vec<&str>) -> DataFrame {
+        let schema = Arc::new(Schema::new(vec![
+            Field::new("x", DataType::Int64, false),
+            Field::new("y", DataType::Utf8, false),
+        ]));
+        let batch = RecordBatch::try_new(
+            schema,
+            vec![
+                Arc::new(Int64Array::from(xs)),
+                Arc::new(StringArray::from(ys)),
+            ],
+        )
+        .expect("valid batch");
+        ctx.read_batch(batch).expect("readable batch")
+    }
+
+    fn names(df: &DataFrame) -> Vec<String> {
+        df.schema()
+            .fields()
+            .iter()
+            .map(|f| f.name().clone())
+            .collect()
+    }
+
+    async fn row_count(df: DataFrame) -> usize {
+        df.collect()
+            .await
+            .expect("collects")
+            .iter()
+            .map(RecordBatch::num_rows)
+            .sum()
+    }
+
+    fn keys(k: &str) -> Vec<String> {
+        vec![k.to_string()]
+    }
+
+    #[tokio::test]
+    async fn shared_column_names_do_not_conflict() {
+        let ctx = SessionContext::new();
+        let left = df(&ctx, vec![1, 2], vec!["a", "b"]);
+        let right = df(&ctx, vec![1, 3], vec!["c", "d"]);
+        let out = join_dataframes(left, right, JoinType::Inner, &keys("x"), &keys("x"), "_x")
+            .expect("join plans");
+        assert_eq!(names(&out), ["x", "y", "y_x"]);
+        assert_eq!(row_count(out).await, 1);
+    }
+
+    #[tokio::test]
+    async fn self_join() {
+        let ctx = SessionContext::new();
+        let a = df(&ctx, vec![1, 2], vec!["a", "b"]);
+        let out = join_dataframes(a.clone(), a, JoinType::Inner, &keys("x"), &keys("x"), "_r")
+            .expect("join plans");
+        assert_eq!(names(&out), ["x", "y", "y_r"]);
+        assert_eq!(row_count(out).await, 2);
+    }
+
+    #[tokio::test]
+    async fn full_join_coalesces_shared_key() {
+        let ctx = SessionContext::new();
+        let left = df(&ctx, vec![1], vec!["a"]);
+        let right = df(&ctx, vec![2], vec!["b"]);
+        let out = join_dataframes(left, right, JoinType::Full, &keys("x"), &keys("x"), "_x")
+            .expect("join plans");
+        let batches = out.collect().await.expect("collects");
+        let mut xs: Vec<i64> = batches
+            .iter()
+            .flat_map(|b| {
+                b.column(0)
+                    .as_any()
+                    .downcast_ref::<Int64Array>()
+                    .expect("int column")
+                    .iter()
+                    .map(|v| v.expect("key is never null"))
+                    .collect::<Vec<_>>()
+            })
+            .collect();
+        xs.sort();
+        assert_eq!(xs, [1, 2]);
     }
 }
