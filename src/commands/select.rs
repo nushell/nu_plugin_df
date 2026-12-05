@@ -5,7 +5,7 @@ use crate::commands::category;
 use crate::error::from_datafusion;
 use crate::input::resolve_df;
 use crate::plugin::DfPlugin;
-use crate::values::{cache_and_value, dataframe_type};
+use crate::values::NuDataFusionType;
 
 pub struct Select;
 
@@ -27,7 +27,7 @@ impl PluginCommand for Select {
                 SyntaxShape::String,
                 "Column names or SQL expressions (\"a + 1 as b\")",
             )
-            .input_output_type(dataframe_type(), dataframe_type())
+            .input_output_type(NuDataFusionType::DataFrame.nu_type(), dataframe_type())
             .input_output_type(Type::table(), dataframe_type())
             .category(category())
     }
