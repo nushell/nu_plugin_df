@@ -11,10 +11,6 @@ use crate::plugin::DfPlugin;
 pub const PREVIEW_ROWS: usize = 20;
 pub const COLLECT_DEFAULT: usize = 10_000;
 
-pub trait HasId {
-    fn id(&self) -> &Uuid;
-}
-
 pub enum NuDataFusionType {
     DataFrame,
 }
