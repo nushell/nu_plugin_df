@@ -6,7 +6,7 @@ use crate::commands::category;
 use crate::error::{from_datafusion, shell};
 use crate::input::resolve_df;
 use crate::plugin::DfPlugin;
-use crate::values::{NuDataFrame, NuDataFusionObjectSupport, NuDataFusionType};
+use crate::values::{CustomValueSupport, NuDataFrame, NuDataFusionType};
 
 pub struct Join;
 
@@ -52,7 +52,10 @@ impl PluginCommand for Join {
                 "inner, left, right, full, semi, anti (default inner)",
                 Some('t'),
             )
-            .input_output_type(NuDataFusionType::DataFrame.nu_type(), NuDataFusionType::DataFrame.nu_type())
+            .input_output_type(
+                NuDataFusionType::DataFrame.nu_type(),
+                NuDataFusionType::DataFrame.nu_type(),
+            )
             .input_output_type(Type::table(), NuDataFusionType::DataFrame.nu_type())
             .category(category())
     }
@@ -76,7 +79,7 @@ impl PluginCommand for Join {
         let left = resolve_df(plugin, input, span)?;
         let right_val: Value = call.req(0)?;
         let right = match &right_val {
-            Value::Custom { .. } => NuDataFrame::from_value(plugin, &right_val, span)?.into_df(),
+            Value::Custom { .. } => NuDataFrame::try_from_value(plugin, &right_val)?.into_df(),
             Value::String { val, .. } => plugin.block_on(plugin.ctx.table(val.as_str()), span)?,
             _ => {
                 return Err(shell(
@@ -95,7 +98,7 @@ impl PluginCommand for Join {
             .join(right, join_type, &left_refs, &right_refs, None)
             .map_err(|e| from_datafusion(e, span))?;
         Ok(PipelineData::value(
-            NuDataFrame::new(out).cache_and_value(plugin, engine, span)?,
+            NuDataFrame::new(out).cache_and_to_value(plugin, engine, span)?,
             None,
         ))
     }

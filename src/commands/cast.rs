@@ -7,7 +7,7 @@ use crate::convert::parse_arrow_type;
 use crate::error::{from_datafusion, shell};
 use crate::input::resolve_df;
 use crate::plugin::DfPlugin;
-use crate::values::{NuDataFrame, NuDataFusionObjectSupport, NuDataFusionType};
+use crate::values::{CustomValueSupport, NuDataFrame, NuDataFusionType};
 
 pub struct Cast;
 
@@ -26,7 +26,10 @@ impl PluginCommand for Cast {
         Signature::build(self.name())
             .required("column", SyntaxShape::String, "Column to cast")
             .required("type", SyntaxShape::String, "Arrow type name")
-            .input_output_type(NuDataFusionType::DataFrame.nu_type(), NuDataFusionType::DataFrame.nu_type())
+            .input_output_type(
+                NuDataFusionType::DataFrame.nu_type(),
+                NuDataFusionType::DataFrame.nu_type(),
+            )
             .input_output_type(Type::table(), NuDataFusionType::DataFrame.nu_type())
             .category(category())
     }
@@ -62,7 +65,7 @@ impl PluginCommand for Cast {
             .with_column(&column, expr)
             .map_err(|e| from_datafusion(e, span))?;
         Ok(PipelineData::value(
-            NuDataFrame::new(out).cache_and_value(plugin, engine, span)?,
+            NuDataFrame::new(out).cache_and_to_value(plugin, engine, span)?,
             None,
         ))
     }

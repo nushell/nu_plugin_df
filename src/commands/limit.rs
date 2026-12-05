@@ -5,7 +5,7 @@ use crate::commands::category;
 use crate::error::from_datafusion;
 use crate::input::resolve_df;
 use crate::plugin::DfPlugin;
-use crate::values::{NuDataFrame, NuDataFusionObjectSupport, NuDataFusionType};
+use crate::values::{CustomValueSupport, NuDataFrame, NuDataFusionType};
 
 pub struct Limit;
 
@@ -24,7 +24,10 @@ impl PluginCommand for Limit {
         Signature::build(self.name())
             .required("n", SyntaxShape::Int, "Number of rows to keep")
             .named("skip", SyntaxShape::Int, "Rows to skip first", Some('s'))
-            .input_output_type(NuDataFusionType::DataFrame.nu_type(), NuDataFusionType::DataFrame.nu_type())
+            .input_output_type(
+                NuDataFusionType::DataFrame.nu_type(),
+                NuDataFusionType::DataFrame.nu_type(),
+            )
             .input_output_type(Type::table(), NuDataFusionType::DataFrame.nu_type())
             .category(category())
     }
@@ -52,7 +55,7 @@ impl PluginCommand for Limit {
             .limit(skip as usize, Some(n as usize))
             .map_err(|e| from_datafusion(e, span))?;
         Ok(PipelineData::value(
-            NuDataFrame::new(out).cache_and_value(plugin, engine, span)?,
+            NuDataFrame::new(out).cache_and_to_value(plugin, engine, span)?,
             None,
         ))
     }

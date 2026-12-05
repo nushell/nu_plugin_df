@@ -7,7 +7,7 @@ use crate::error::from_datafusion;
 use crate::expr::parse_sql_expr;
 use crate::input::resolve_df;
 use crate::plugin::DfPlugin;
-use crate::values::{NuDataFrame, NuDataFusionObjectSupport, NuDataFusionType};
+use crate::values::{CustomValueSupport, NuDataFrame, NuDataFusionType};
 
 pub struct Aggregate;
 
@@ -36,7 +36,10 @@ impl PluginCommand for Aggregate {
                 "SQL aggregates, e.g. [\"sum(amount) as total\" \"count(*) as n\"]",
                 Some('a'),
             )
-            .input_output_type(NuDataFusionType::DataFrame.nu_type(), NuDataFusionType::DataFrame.nu_type())
+            .input_output_type(
+                NuDataFusionType::DataFrame.nu_type(),
+                NuDataFusionType::DataFrame.nu_type(),
+            )
             .input_output_type(Type::table(), NuDataFusionType::DataFrame.nu_type())
             .category(category())
     }
@@ -69,7 +72,7 @@ impl PluginCommand for Aggregate {
             .aggregate(group_expr, agg_expr)
             .map_err(|e| from_datafusion(e, span))?;
         Ok(PipelineData::value(
-            NuDataFrame::new(out).cache_and_value(plugin, engine, span)?,
+            NuDataFrame::new(out).cache_and_to_value(plugin, engine, span)?,
             None,
         ))
     }

@@ -8,7 +8,7 @@ use crate::commands::category;
 use crate::error::shell;
 use crate::plugin::DfPlugin;
 use crate::session::register_table;
-use crate::values::{NuDataFrame, NuDataFusionObjectSupport, NuDataFusionType};
+use crate::values::{CustomValueSupport, NuDataFrame, NuDataFusionType};
 
 pub struct Open;
 
@@ -85,7 +85,7 @@ impl PluginCommand for Open {
             )?;
         }
         Ok(PipelineData::value(
-            NuDataFrame::new(df).cache_and_value(plugin, engine, span)?,
+            NuDataFrame::new(df).cache_and_to_value(plugin, engine, span)?,
             None,
         ))
     }

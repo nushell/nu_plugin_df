@@ -6,7 +6,7 @@ use crate::error::from_datafusion;
 use crate::expr::parse_sql_expr;
 use crate::input::resolve_df;
 use crate::plugin::DfPlugin;
-use crate::values::{NuDataFrame, NuDataFusionObjectSupport, NuDataFusionType};
+use crate::values::{CustomValueSupport, NuDataFrame, NuDataFusionType};
 
 pub struct Filter;
 
@@ -28,7 +28,10 @@ impl PluginCommand for Filter {
                 SyntaxShape::String,
                 "SQL boolean expression, e.g. \"amount > 1000\"",
             )
-            .input_output_type(NuDataFusionType::DataFrame.nu_type(), NuDataFusionType::DataFrame.nu_type())
+            .input_output_type(
+                NuDataFusionType::DataFrame.nu_type(),
+                NuDataFusionType::DataFrame.nu_type(),
+            )
             .input_output_type(Type::table(), NuDataFusionType::DataFrame.nu_type())
             .category(category())
     }
@@ -54,7 +57,7 @@ impl PluginCommand for Filter {
         let expr = parse_sql_expr(&df, &predicate, span)?;
         let out = df.filter(expr).map_err(|e| from_datafusion(e, span))?;
         Ok(PipelineData::value(
-            NuDataFrame::new(out).cache_and_value(plugin, engine, span)?,
+            NuDataFrame::new(out).cache_and_to_value(plugin, engine, span)?,
             None,
         ))
     }

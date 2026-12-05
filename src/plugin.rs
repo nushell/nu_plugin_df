@@ -9,10 +9,9 @@ use tokio::runtime::Runtime;
 
 use crate::cache::Cache;
 use crate::commands;
-use crate::convert::collect_to_nu;
 use crate::error::from_datafusion;
 use crate::session::Catalog;
-use crate::values::{NuDataFusionObject, PREVIEW_ROWS, id_from_custom_box};
+use crate::values::CustomValueType;
 
 pub trait EngineWrapper {
     fn set_gc_disabled(&self, disabled: bool) -> Result<(), ShellError>;
@@ -81,27 +80,8 @@ impl Plugin for DfPlugin {
         custom_value: Spanned<Box<dyn CustomValue>>,
     ) -> Result<Value, LabeledError> {
         let span = custom_value.span;
-        let id = id_from_custom_box(custom_value.item.as_ref()).ok_or_else(|| {
-            LabeledError::from(crate::error::shell(
-                span,
-                "not a dataframe",
-                custom_value.item.type_name(),
-            ))
-        })?;
-        let df = self.cache.get(&id)?.ok_or_else(|| {
-            LabeledError::from(crate::error::shell(
-                span,
-                "stale dataframe handle",
-                "this dataframe is no longer in the plugin cache",
-            ))
-        })?;
-        let NuDataFusionObject::DataFrame(df) = df;
-        let preview = df
-            .into_df()
-            .limit(0, Some(PREVIEW_ROWS))
-            .map_err(|e| from_datafusion(e, span))?;
-        let (value, _) = collect_to_nu(self, preview, span, Some(PREVIEW_ROWS))?;
-        Ok(value)
+        CustomValueType::try_from_custom_value(custom_value.item.as_ref(), span)?
+            .custom_value_to_base_value(self, span)
     }
 
     fn custom_value_dropped(
@@ -112,9 +92,9 @@ impl Plugin for DfPlugin {
         if self.disable_cache_drop {
             return Ok(());
         }
-        if let Some(id) = id_from_custom_box(custom_value.as_ref()) {
-            self.cache.remove(engine, &id, false)?;
-        }
+        let id =
+            CustomValueType::try_from_custom_value(custom_value.as_ref(), Span::unknown())?.id();
+        self.cache.remove(engine, &id, false)?;
         Ok(())
     }
 }

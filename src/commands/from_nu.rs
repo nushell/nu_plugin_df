@@ -4,7 +4,7 @@ use nu_protocol::{Example, LabeledError, PipelineData, Signature, Type};
 use crate::commands::category;
 use crate::input::resolve_df;
 use crate::plugin::DfPlugin;
-use crate::values::{NuDataFrame, NuDataFusionObjectSupport, NuDataFusionType};
+use crate::values::{CustomValueSupport, NuDataFrame, NuDataFusionType};
 
 pub struct FromNu;
 
@@ -47,7 +47,7 @@ impl PluginCommand for FromNu {
         let span = call.head;
         let df = resolve_df(plugin, input, span)?;
         Ok(PipelineData::value(
-            NuDataFrame::new(df).cache_and_value(plugin, engine, span)?,
+            NuDataFrame::new(df).cache_and_to_value(plugin, engine, span)?,
             None,
         ))
     }

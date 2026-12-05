@@ -5,7 +5,7 @@ use crate::commands::category;
 use crate::input::resolve_df;
 use crate::plugin::DfPlugin;
 use crate::session::register_table;
-use crate::values::{NuDataFrame, NuDataFusionObjectSupport, NuDataFusionType};
+use crate::values::{CustomValueSupport, NuDataFrame, NuDataFusionType};
 
 pub struct Register;
 
@@ -28,7 +28,10 @@ impl PluginCommand for Register {
                 "Replace an existing table with this name",
                 Some('f'),
             )
-            .input_output_type(NuDataFusionType::DataFrame.nu_type(), NuDataFusionType::DataFrame.nu_type())
+            .input_output_type(
+                NuDataFusionType::DataFrame.nu_type(),
+                NuDataFusionType::DataFrame.nu_type(),
+            )
             .input_output_type(Type::table(), NuDataFusionType::DataFrame.nu_type())
             .category(category())
     }
@@ -62,7 +65,7 @@ impl PluginCommand for Register {
             span,
         )?;
         Ok(PipelineData::value(
-            NuDataFrame::new(df).cache_and_value(plugin, engine, span)?,
+            NuDataFrame::new(df).cache_and_to_value(plugin, engine, span)?,
             None,
         ))
     }

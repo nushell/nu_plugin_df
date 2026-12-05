@@ -5,8 +5,13 @@ use nu_protocol::{CustomValue, LabeledError, ShellError, Span, Value};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use crate::cache::Cacheable;
+use crate::convert::collect_to_nu;
+use crate::error::from_datafusion;
 use crate::plugin::DfPlugin;
-use crate::values::{NuDataFusionObject, NuDataFusionObjectSupport, NuDataFusionType};
+use crate::values::{
+    CustomValueSupport, NuDataFusionCustomValue, NuDataFusionObject, NuDataFusionType, PREVIEW_ROWS,
+};
 
 #[derive(Debug, Clone)]
 pub struct NuDataFrame {
@@ -33,55 +38,50 @@ pub struct NuDataFrameCustomValue {
     pub id: Uuid,
 }
 
-impl NuDataFusionObjectSupport for NuDataFrame {
-    type InnerType = DataFrame;
-    fn nu_datafusion_type(&self) -> NuDataFusionType {
-        NuDataFusionType::DataFrame
-    }
-
-    fn nu_datafusion_object(&self) -> crate::values::NuDataFusionObject {
-        crate::values::NuDataFusionObject::DataFrame(self.clone())
-    }
-
-    fn custom_value(&self, span: Span) -> Value {
-        Value::custom(Box::new(NuDataFrameCustomValue { id: self.id }), span)
-    }
-
-    fn inner(&self) -> &DataFrame {
-        self.inner.as_ref()
-    }
-
-    fn id(&self) -> &Uuid {
+impl Cacheable for NuDataFrame {
+    fn cache_id(&self) -> &Uuid {
         &self.id
     }
 
-    fn from_value(plugin: &DfPlugin, value: &Value, span: Span) -> Result<Self, LabeledError> {
-        let id = match value {
-            Value::Custom { val, .. } => val
-                .as_any()
-                .downcast_ref::<NuDataFrameCustomValue>()
-                .map(|cv| cv.id)
-                .ok_or_else(|| {
-                    LabeledError::new(format!(
-                        "expected dataframe, found custom value '{}'",
-                        val.type_name()
-                    ))
-                    .with_label("expected dataframe", span)
-                })?,
-            _ => {
-                return Err(LabeledError::new(format!(
-                    "expected dataframe, found {}",
-                    value.get_type()
-                ))
-                .with_label("expected dataframe", span));
-            }
-        };
+    fn to_cache_value(&self) -> NuDataFusionObject {
+        NuDataFusionObject::DataFrame(self.clone())
+    }
 
-        match plugin.cache.get(&id)? {
-            Some(NuDataFusionObject::DataFrame(df)) => Ok(df),
-            None => Err(LabeledError::new("stale dataframe handle")
-                .with_label("this dataframe is no longer in the plugin cache", span)),
+    fn from_cache_value(value: NuDataFusionObject) -> Result<Self, LabeledError> {
+        match value {
+            NuDataFusionObject::DataFrame(df) => Ok(df),
+            // Add once NuDataFusionObject has more variants:
+            // other => Err(LabeledError::new(format!("cache value is not a dataframe: {other:?}"))),
         }
+    }
+}
+
+impl CustomValueSupport for NuDataFrame {
+    type CV = NuDataFrameCustomValue;
+
+    fn get_type_static() -> NuDataFusionType {
+        NuDataFusionType::DataFrame
+    }
+
+    fn custom_value(self) -> Self::CV {
+        NuDataFrameCustomValue { id: self.id }
+    }
+
+    fn base_value(self, plugin: &DfPlugin, span: Span) -> Result<Value, LabeledError> {
+        let preview = self
+            .into_df()
+            .limit(0, Some(PREVIEW_ROWS))
+            .map_err(|e| from_datafusion(e, span))?;
+        let (value, _) = collect_to_nu(plugin, preview, span, Some(PREVIEW_ROWS))?;
+        Ok(value)
+    }
+}
+
+impl NuDataFusionCustomValue for NuDataFrameCustomValue {
+    type ObjectType = NuDataFrame;
+
+    fn id(&self) -> &Uuid {
+        &self.id
     }
 }
 

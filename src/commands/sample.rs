@@ -10,7 +10,7 @@ use crate::convert::dataframe_from_batches;
 use crate::error::shell;
 use crate::input::resolve_df;
 use crate::plugin::DfPlugin;
-use crate::values::{NuDataFrame, NuDataFusionObjectSupport, NuDataFusionType};
+use crate::values::{CustomValueSupport, NuDataFrame, NuDataFusionType};
 
 pub struct Sample;
 
@@ -33,7 +33,10 @@ impl PluginCommand for Sample {
                 "Number of rows to sample (default 10)",
                 Some('n'),
             )
-            .input_output_type(NuDataFusionType::DataFrame.nu_type(), NuDataFusionType::DataFrame.nu_type())
+            .input_output_type(
+                NuDataFusionType::DataFrame.nu_type(),
+                NuDataFusionType::DataFrame.nu_type(),
+            )
             .input_output_type(Type::table(), NuDataFusionType::DataFrame.nu_type())
             .category(category())
     }
@@ -62,7 +65,7 @@ impl PluginCommand for Sample {
         let sampled = plugin.block_on(sample_stream(df, n), span)?;
         let out = dataframe_from_batches(&plugin.ctx, sampled, span)?;
         Ok(PipelineData::value(
-            NuDataFrame::new(out).cache_and_value(plugin, engine, span)?,
+            NuDataFrame::new(out).cache_and_to_value(plugin, engine, span)?,
             None,
         ))
     }
