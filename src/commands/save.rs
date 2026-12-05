@@ -12,7 +12,7 @@ use crate::commands::category;
 use crate::error::shell;
 use crate::input::resolve_df;
 use crate::plugin::DfPlugin;
-use crate::values::dataframe_type;
+use crate::values::NuDataFusionType;
 
 pub struct Save;
 
@@ -37,7 +37,7 @@ impl PluginCommand for Save {
                 Some('t'),
             )
             .switch("force", "Overwrite an existing file", Some('f'))
-            .input_output_type(dataframe_type(), Type::Nothing)
+            .input_output_type(NuDataFusionType::DataFrame.nu_type(), Type::Nothing)
             .input_output_type(Type::table(), Type::Nothing)
             .category(category())
     }

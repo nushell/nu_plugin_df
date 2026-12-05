@@ -1,10 +1,9 @@
 mod dataframe;
 
-pub use dataframe::{NuDataFrame, dataframe_type};
+pub use dataframe::{NuDataFrame, NuDataFrameCustomValue};
 
-use datafusion::prelude::DataFrame;
 use nu_plugin::EngineInterface;
-use nu_protocol::{CustomValue, LabeledError, ShellError, Span, Type, Value};
+use nu_protocol::{CustomValue, LabeledError, Span, Type, Value};
 use uuid::Uuid;
 
 use crate::plugin::DfPlugin;
@@ -69,4 +68,12 @@ pub trait NuDataFusionObjectSupport {
             .insert(engine, *self.id(), self.nu_datafusion_object(), span)?;
         Ok(self.custom_value(span))
     }
+}
+
+/// Extract the cache id from any of this plugin's custom values.
+pub fn id_from_custom_box(custom: &dyn CustomValue) -> Option<Uuid> {
+    custom
+        .as_any()
+        .downcast_ref::<NuDataFrameCustomValue>()
+        .map(|v| v.id)
 }

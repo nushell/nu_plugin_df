@@ -6,7 +6,7 @@ use crate::error::{from_datafusion, shell};
 use crate::expr::parse_sql_expr;
 use crate::input::resolve_df;
 use crate::plugin::DfPlugin;
-use crate::values::{cache_and_value, dataframe_type};
+use crate::values::{NuDataFrame, NuDataFusionObjectSupport, NuDataFusionType};
 
 pub struct WithColumn;
 
@@ -34,8 +34,8 @@ impl PluginCommand for WithColumn {
                 "Column name if the expression has no alias",
                 Some('a'),
             )
-            .input_output_type(dataframe_type(), dataframe_type())
-            .input_output_type(Type::table(), dataframe_type())
+            .input_output_type(NuDataFusionType::DataFrame.nu_type(), NuDataFusionType::DataFrame.nu_type())
+            .input_output_type(Type::table(), NuDataFusionType::DataFrame.nu_type())
             .category(category())
     }
 
@@ -63,7 +63,7 @@ impl PluginCommand for WithColumn {
             .with_column(&name, expr)
             .map_err(|e| from_datafusion(e, span))?;
         Ok(PipelineData::value(
-            cache_and_value(plugin, engine, out, span)?,
+            NuDataFrame::new(out).cache_and_value(plugin, engine, span)?,
             None,
         ))
     }

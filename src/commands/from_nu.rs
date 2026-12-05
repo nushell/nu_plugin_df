@@ -4,7 +4,7 @@ use nu_protocol::{Example, LabeledError, PipelineData, Signature, Type};
 use crate::commands::category;
 use crate::input::resolve_df;
 use crate::plugin::DfPlugin;
-use crate::values::{cache_and_value, dataframe_type};
+use crate::values::{NuDataFrame, NuDataFusionObjectSupport, NuDataFusionType};
 
 pub struct FromNu;
 
@@ -25,7 +25,7 @@ impl PluginCommand for FromNu {
 
     fn signature(&self) -> Signature {
         Signature::build(self.name())
-            .input_output_type(Type::Any, dataframe_type())
+            .input_output_type(Type::Any, NuDataFusionType::DataFrame.nu_type())
             .category(category())
     }
 
@@ -47,7 +47,7 @@ impl PluginCommand for FromNu {
         let span = call.head;
         let df = resolve_df(plugin, input, span)?;
         Ok(PipelineData::value(
-            cache_and_value(plugin, engine, df, span)?,
+            NuDataFrame::new(df).cache_and_value(plugin, engine, span)?,
             None,
         ))
     }

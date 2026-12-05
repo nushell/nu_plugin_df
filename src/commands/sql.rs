@@ -5,7 +5,7 @@ use crate::commands::category;
 use crate::input::resolve_df;
 use crate::plugin::DfPlugin;
 use crate::session::{ThisGuard, inject_from_this};
-use crate::values::{cache_and_value, dataframe_type};
+use crate::values::{NuDataFrame, NuDataFusionObjectSupport, NuDataFusionType};
 
 pub struct Sql;
 
@@ -29,9 +29,9 @@ Registered tables (see `df tables`) are visible to every `df sql` call in this p
     fn signature(&self) -> Signature {
         Signature::build(self.name())
             .required("query", SyntaxShape::String, "SQL query")
-            .input_output_type(dataframe_type(), dataframe_type())
-            .input_output_type(Type::Nothing, dataframe_type())
-            .input_output_type(Type::table(), dataframe_type())
+            .input_output_type(NuDataFusionType::DataFrame.nu_type(), NuDataFusionType::DataFrame.nu_type())
+            .input_output_type(Type::Nothing, NuDataFusionType::DataFrame.nu_type())
+            .input_output_type(Type::table(), NuDataFusionType::DataFrame.nu_type())
             .category(category())
     }
 
@@ -70,7 +70,7 @@ Registered tables (see `df tables`) are visible to every `df sql` call in this p
         }
         let out = result?;
         Ok(PipelineData::value(
-            cache_and_value(plugin, engine, out, span)?,
+            NuDataFrame::new(out).cache_and_value(plugin, engine, span)?,
             None,
         ))
     }

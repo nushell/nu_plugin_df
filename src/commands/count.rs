@@ -4,7 +4,7 @@ use nu_protocol::{Example, LabeledError, PipelineData, Signature, Type, Value};
 use crate::commands::category;
 use crate::input::resolve_df;
 use crate::plugin::DfPlugin;
-use crate::values::dataframe_type;
+use crate::values::NuDataFusionType;
 
 pub struct Count;
 
@@ -21,7 +21,7 @@ impl PluginCommand for Count {
 
     fn signature(&self) -> Signature {
         Signature::build(self.name())
-            .input_output_type(dataframe_type(), Type::Int)
+            .input_output_type(NuDataFusionType::DataFrame.nu_type(), Type::Int)
             .input_output_type(Type::table(), Type::Int)
             .category(category())
     }

@@ -6,7 +6,7 @@ use crate::convert::collect_to_nu;
 use crate::error::from_datafusion;
 use crate::input::resolve_df;
 use crate::plugin::DfPlugin;
-use crate::values::dataframe_type;
+use crate::values::NuDataFusionType;
 
 pub struct Explain;
 
@@ -25,7 +25,7 @@ impl PluginCommand for Explain {
         Signature::build(self.name())
             .switch("verbose", "Verbose plan", Some('v'))
             .switch("analyze", "Execute the plan and include metrics", Some('a'))
-            .input_output_type(dataframe_type(), Type::table())
+            .input_output_type(NuDataFusionType::DataFrame.nu_type(), Type::table())
             .input_output_type(Type::table(), Type::table())
             .category(category())
     }

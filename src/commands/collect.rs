@@ -8,7 +8,7 @@ use crate::commands::category;
 use crate::convert::collect_to_nu;
 use crate::input::resolve_df;
 use crate::plugin::DfPlugin;
-use crate::values::{COLLECT_DEFAULT, dataframe_type};
+use crate::values::{COLLECT_DEFAULT, NuDataFusionType};
 
 pub struct Collect;
 
@@ -40,7 +40,7 @@ impl PluginCommand for Collect {
                 "Collect every row (can lock up the shell)",
                 Some('a'),
             )
-            .input_output_type(dataframe_type(), Type::table())
+            .input_output_type(NuDataFusionType::DataFrame.nu_type(), Type::table())
             .input_output_type(Type::table(), Type::table())
             .category(category())
     }

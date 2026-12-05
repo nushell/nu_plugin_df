@@ -8,7 +8,7 @@ use crate::commands::category;
 use crate::error::shell;
 use crate::plugin::DfPlugin;
 use crate::session::register_table;
-use crate::values::{cache_and_value, dataframe_type};
+use crate::values::{NuDataFrame, NuDataFusionObjectSupport, NuDataFusionType};
 
 pub struct Open;
 
@@ -50,7 +50,7 @@ impl PluginCommand for Open {
                 "CSV/JSON rows to infer schema (default 1000)",
                 None,
             )
-            .input_output_type(Type::Nothing, dataframe_type())
+            .input_output_type(Type::Nothing, NuDataFusionType::DataFrame.nu_type())
             .category(category())
     }
 
@@ -85,7 +85,7 @@ impl PluginCommand for Open {
             )?;
         }
         Ok(PipelineData::value(
-            cache_and_value(plugin, engine, df, span)?,
+            NuDataFrame::new(df).cache_and_value(plugin, engine, span)?,
             None,
         ))
     }

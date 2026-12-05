@@ -14,6 +14,20 @@ pub struct NuDataFrame {
     pub inner: Arc<DataFrame>,
 }
 
+impl NuDataFrame {
+    pub fn new(df: DataFrame) -> Self {
+        Self {
+            id: Uuid::new_v4(),
+            inner: Arc::new(df),
+        }
+    }
+
+    /// Take the underlying DataFrame, cloning it only if the Arc is shared.
+    pub fn into_df(self) -> DataFrame {
+        Arc::unwrap_or_clone(self.inner)
+    }
+}
+
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct NuDataFrameCustomValue {
     pub id: Uuid,

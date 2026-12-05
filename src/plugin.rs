@@ -12,7 +12,7 @@ use crate::commands;
 use crate::convert::collect_to_nu;
 use crate::error::from_datafusion;
 use crate::session::Catalog;
-use crate::values::{PREVIEW_ROWS, id_from_custom_box};
+use crate::values::{NuDataFusionObject, PREVIEW_ROWS, id_from_custom_box};
 
 pub trait EngineWrapper {
     fn set_gc_disabled(&self, disabled: bool) -> Result<(), ShellError>;
@@ -95,7 +95,9 @@ impl Plugin for DfPlugin {
                 "this dataframe is no longer in the plugin cache",
             ))
         })?;
+        let NuDataFusionObject::DataFrame(df) = df;
         let preview = df
+            .into_df()
             .limit(0, Some(PREVIEW_ROWS))
             .map_err(|e| from_datafusion(e, span))?;
         let (value, _) = collect_to_nu(self, preview, span, Some(PREVIEW_ROWS))?;

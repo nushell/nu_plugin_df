@@ -4,7 +4,7 @@ use nu_protocol::{PipelineData, ShellError, Span, Value};
 use crate::convert::values_to_dataframe;
 use crate::error::shell;
 use crate::plugin::DfPlugin;
-use crate::values::dataframe_from_custom;
+use crate::values::{NuDataFrame, NuDataFusionObjectSupport};
 
 /// Resolve pipeline input to a DataFrame.
 /// Custom dataframe handles are loaded from the cache.
@@ -30,7 +30,7 @@ pub fn resolve_df(
 
 pub fn resolve_value(plugin: &DfPlugin, value: Value, span: Span) -> Result<DataFrame, ShellError> {
     match &value {
-        Value::Custom { .. } => dataframe_from_custom(&plugin.cache, &value, span),
+        Value::Custom { .. } => Ok(NuDataFrame::from_value(plugin, &value, span)?.into_df()),
         _ => values_to_dataframe(&plugin.ctx, value, span),
     }
 }

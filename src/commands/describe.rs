@@ -5,7 +5,7 @@ use crate::commands::category;
 use crate::convert::collect_to_nu;
 use crate::input::resolve_df;
 use crate::plugin::DfPlugin;
-use crate::values::dataframe_type;
+use crate::values::NuDataFusionType;
 
 pub struct Describe;
 
@@ -22,7 +22,7 @@ impl PluginCommand for Describe {
 
     fn signature(&self) -> Signature {
         Signature::build(self.name())
-            .input_output_type(dataframe_type(), Type::table())
+            .input_output_type(NuDataFusionType::DataFrame.nu_type(), Type::table())
             .input_output_type(Type::table(), Type::table())
             .category(category())
     }

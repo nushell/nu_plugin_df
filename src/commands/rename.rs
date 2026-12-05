@@ -5,7 +5,7 @@ use crate::commands::category;
 use crate::error::{from_datafusion, shell};
 use crate::input::resolve_df;
 use crate::plugin::DfPlugin;
-use crate::values::{cache_and_value, dataframe_type};
+use crate::values::{NuDataFrame, NuDataFusionObjectSupport, NuDataFusionType};
 
 pub struct Rename;
 
@@ -27,8 +27,8 @@ impl PluginCommand for Rename {
                 SyntaxShape::Record(vec![].into()),
                 "Record of old names to new names",
             )
-            .input_output_type(dataframe_type(), dataframe_type())
-            .input_output_type(Type::table(), dataframe_type())
+            .input_output_type(NuDataFusionType::DataFrame.nu_type(), NuDataFusionType::DataFrame.nu_type())
+            .input_output_type(Type::table(), NuDataFusionType::DataFrame.nu_type())
             .category(category())
     }
 
@@ -61,7 +61,7 @@ impl PluginCommand for Rename {
             return Err(shell(span, "empty mapping", "pass at least one old: new pair").into());
         }
         Ok(PipelineData::value(
-            cache_and_value(plugin, engine, df, span)?,
+            NuDataFrame::new(df).cache_and_value(plugin, engine, span)?,
             None,
         ))
     }
