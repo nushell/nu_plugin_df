@@ -487,7 +487,7 @@ fn build_struct_array(
     Ok(Arc::new(struct_arr))
 }
 
-fn datetime_to_nanos(dt: &DateTime<FixedOffset>) -> i64 {
+pub fn datetime_to_nanos(dt: &DateTime<FixedOffset>) -> i64 {
     dt.timestamp_nanos_opt()
         .unwrap_or_else(|| dt.timestamp() * 1_000_000_000 + i64::from(dt.timestamp_subsec_nanos()))
 }

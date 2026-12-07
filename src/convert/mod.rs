@@ -3,7 +3,7 @@ mod to_arrow;
 mod to_nu;
 
 pub use schema::{parse_arrow_type, schema_to_nu};
-pub use to_arrow::values_to_dataframe;
+pub use to_arrow::{datetime_to_nanos, values_to_dataframe};
 pub use to_nu::collect_to_nu;
 
 use datafusion::arrow::array::RecordBatch;

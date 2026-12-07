@@ -6,6 +6,7 @@ mod describe;
 mod distinct;
 mod drop;
 mod explain;
+mod expression;
 mod filter;
 mod from_nu;
 mod join;
@@ -35,7 +36,7 @@ pub fn category() -> Category {
 }
 
 pub fn all() -> Vec<Box<dyn PluginCommand<Plugin = DfPlugin>>> {
-    vec![
+    let mut cmds: Vec<Box<dyn PluginCommand<Plugin = DfPlugin>>> = vec![
         Box::new(stub::DfCmd),
         Box::new(open::Open),
         Box::new(save::Save),
@@ -62,5 +63,7 @@ pub fn all() -> Vec<Box<dyn PluginCommand<Plugin = DfPlugin>>> {
         Box::new(union::Union),
         Box::new(rename::Rename),
         Box::new(cast::Cast),
-    ]
+    ];
+    cmds.extend(expression::commands());
+    cmds
 }

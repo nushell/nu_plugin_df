@@ -4,7 +4,7 @@ use nu_protocol::{PipelineData, ShellError, Span, Value};
 use crate::convert::values_to_dataframe;
 use crate::error::shell;
 use crate::plugin::DfPlugin;
-use crate::values::{CustomValueSupport, NuDataFrame};
+use crate::values::{CustomValueSupport, NuDataFrame, NuExpression};
 
 /// Resolve pipeline input to a DataFrame.
 /// Custom dataframe handles are loaded from the cache.
@@ -33,4 +33,20 @@ pub fn resolve_value(plugin: &DfPlugin, value: Value, span: Span) -> Result<Data
         Value::Custom { .. } => Ok(NuDataFrame::try_from_value(plugin, &value)?.into_df()),
         _ => values_to_dataframe(&plugin.ctx, value, span),
     }
+}
+
+/// Resolve pipeline input to a cached expression.
+pub fn resolve_expr(
+    plugin: &DfPlugin,
+    input: PipelineData,
+    span: Span,
+) -> Result<NuExpression, ShellError> {
+    let value = match input {
+        PipelineData::Empty => {
+            return Err(shell(span, "pipeline empty", "expected an expression"));
+        }
+        PipelineData::Value(value, _) => value,
+        other => other.into_value(span)?,
+    };
+    Ok(NuExpression::try_from_value(plugin, &value)?)
 }
