@@ -50,8 +50,9 @@ impl Cacheable for NuDataFrame {
     fn from_cache_value(value: NuDataFusionObject) -> Result<Self, LabeledError> {
         match value {
             NuDataFusionObject::DataFrame(df) => Ok(df),
-            // Add once NuDataFusionObject has more variants:
-            // other => Err(LabeledError::new(format!("cache value is not a dataframe: {other:?}"))),
+            other => Err(LabeledError::new(format!(
+                "cache value is not a dataframe: {other:?}"
+            ))),
         }
     }
 }

@@ -1,6 +1,8 @@
 mod dataframe;
+mod expression;
 
 pub use dataframe::{NuDataFrame, NuDataFrameCustomValue};
+pub use expression::{NuExpression, NuExpressionCustomValue};
 
 use nu_plugin::EngineInterface;
 use nu_protocol::{CustomValue, LabeledError, Span, Type, Value};
@@ -14,12 +16,14 @@ pub const COLLECT_DEFAULT: usize = 10_000;
 
 pub enum NuDataFusionType {
     DataFrame,
+    Expression,
 }
 
 impl NuDataFusionType {
     pub fn name(&self) -> &'static str {
         match self {
             NuDataFusionType::DataFrame => "datafusion_dataframe",
+            NuDataFusionType::Expression => "datafusion_expression",
         }
     }
 
@@ -32,6 +36,7 @@ impl NuDataFusionType {
 #[derive(Debug, Clone)]
 pub enum NuDataFusionObject {
     DataFrame(NuDataFrame),
+    Expression(NuExpression),
 }
 
 /// Plugin-side object that is handed to Nushell as a custom value.
@@ -109,6 +114,7 @@ pub trait NuDataFusionCustomValue: CustomValue {
 /// Dispatches plugin-level custom value hooks to the concrete type.
 pub enum CustomValueType {
     DataFrame(NuDataFrameCustomValue),
+    Expression(NuExpressionCustomValue),
 }
 
 impl CustomValueType {
@@ -116,6 +122,8 @@ impl CustomValueType {
         let any = val.as_any();
         if let Some(cv) = any.downcast_ref::<NuDataFrameCustomValue>() {
             Ok(Self::DataFrame(cv.clone()))
+        } else if let Some(cv) = any.downcast_ref::<NuExpressionCustomValue>() {
+            Ok(Self::Expression(cv.clone()))
         } else {
             Err(
                 LabeledError::new(format!("unsupported custom value '{}'", val.type_name()))
@@ -127,6 +135,7 @@ impl CustomValueType {
     pub fn id(&self) -> Uuid {
         match self {
             Self::DataFrame(cv) => cv.id,
+            Self::Expression(cv) => cv.id,
         }
     }
 
@@ -137,6 +146,7 @@ impl CustomValueType {
     ) -> Result<Value, LabeledError> {
         match self {
             Self::DataFrame(cv) => cv.custom_value_to_base_value(plugin, span),
+            Self::Expression(cv) => cv.custom_value_to_base_value(plugin, span),
         }
     }
 }
