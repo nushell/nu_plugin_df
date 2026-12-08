@@ -22,7 +22,12 @@ impl PluginCommand for ExprCmd {
 
 Expressions (custom type `datafusion_expression`) are lazy, unresolved DataFusion logical expressions.
 Column references are not checked against any schema until the expression is applied to a dataframe.
-Printing an expression shows its SQL-like text, e.g. `a > Int64(1)`."#
+Printing an expression shows its SQL-like text, e.g. `a > Int64(1)`.
+
+Operators build expressions when the expression is on the left:
+`== != < > <= >= + - * / mod and or =~ !~`, e.g. `(df expr col a) > 1`.
+A plain value on the right is a literal. For membership use `df expr is-in`
+(Nushell evaluates `in` / `not-in` itself)."#
     }
 
     fn signature(&self) -> Signature {

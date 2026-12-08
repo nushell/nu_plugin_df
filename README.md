@@ -34,11 +34,11 @@ The command prefix is `df`. Unix disk-free is also `df`. While the plugin is loa
 
 ```nu
 df open sales.parquet
-    | df filter "amount > 1000"
-    | df select region "sum(amount) as total"
+    | df filter ((df expr col amount) > 1000)
+    | df aggregate --group [region] --agg [(df expr col amount | df expr sum | df expr alias total)]
 ```
 
-`df open` does not load the file. It builds a scan plan. `df filter` and `df select` add nodes to that plan. Nothing runs until something forces execution:
+`df open` does not load the file. It builds a scan plan. `df filter` and `df aggregate` add nodes to that plan. Nothing runs until something forces execution:
 
 - printing the value (preview, 20 rows)
 - `df collect`
@@ -55,7 +55,7 @@ Until then you are carrying a handle. `describe` on the custom value reports typ
 Polars makes you write `polars into-df` before any dataframe command. Here, if you pipe a Nu table, list, or record into a `df` command, the plugin converts it to an in-memory Arrow batch and wraps it as a dataframe.
 
 ```nu
-[[a b]; [1 2] [3 4]] | df filter "a > 1" | df collect
+[[a b]; [1 2] [3 4]] | df filter ((df expr col a) > 1) | df collect
 ```
 
 That conversion copies every cell through the plugin protocol. Fine for shell-sized tables. Useless for millions of rows, because those rows already exist as Nushell values. Large data has to enter via `df open`.
@@ -113,37 +113,57 @@ df unregister returns
 
 The catalog is sticky because the plugin process is sticky. Restarting Nushell, or `plugin stop df`, clears it.
 
-## DataFrame commands
+## Expressions
 
-These take SQL fragments and column names. There is no `df col`, no expression custom value, no Nushell closure. That is deliberate. Polars grew an expression language inside the plugin. DataFusion already has SQL.
+Commands that compute something take **expressions**. An expression is a lazy, unresolved DataFusion `Expr` held by the plugin (custom type `datafusion_expression`). A plain string passed as a command argument is always a column name.
+
+```nu
+df expr col amount                                     # column reference
+df expr lit 1000                                       # literal
+df expr sql "amount * 1.1"                             # SQL fragment, parsed without a schema
+(df expr col amount) > 1000                            # operators build expressions
+(df expr col amount) * 1.1 | df expr alias with_tax    # name the result
+df expr col v | df expr sum                            # sum, count, min, max, avg, median
+df expr col region | df expr is-in [EU NA]             # membership (--not to negate)
+```
+
+Supported operators: `==` `!=` `<` `>` `<=` `>=` `+` `-` `*` `/` `mod` `and` `or` `=~` `!~`.
+
+- The expression must be on the left. `(df expr col a) > 1` works. `1 < (df expr col a)` is a parse error.
+- On the right of an operator, a plain value is a literal. `(df expr col region) == "EU"` compares with the string `EU`, not with a column named `EU`.
+- Nushell evaluates `in` / `not-in` itself, so they cannot build expressions. Use `df expr is-in`.
+
+Printing an expression shows DataFusion's rendering, e.g. `amount > Int64(1000)`. Column names are checked only when a command applies the expression to a dataframe. `df expr sql` lowercases unquoted identifiers, as DataFusion SQL does.
+
+## DataFrame commands
 
 ```nu
 df open sales.parquet
-    | df filter "amount > 1000 and region <> 'NA'"
-    | df with-column "amount * 1.1 as with_tax"
+    | df filter (((df expr col amount) > 1000) and ((df expr col region) != "NA"))
+    | df with-column ((df expr col amount) * 1.1 | df expr alias with_tax)
     | df select region with_tax
     | df sort region --reverse
     | df limit 50
 ```
 
-`df select` mixes names and expressions:
+If the predicate reads better as SQL, wrap it: `df filter (df expr sql "amount > 1000 and region <> 'NA'")`.
+
+`df select`, `df sort` and `df distinct` take column names and expressions, mixed freely. Lists are flattened:
 
 ```nu
-[[a b]; [1 2] [3 4]] | df select a "a + b as sum" | df collect
+[[a b]; [1 2] [3 4]] | df select a ((df expr col a) + (df expr col b) | df expr alias sum) | df collect
 ```
 
-`df with-column` wants a name. Either `--as` or `expr as name`:
+`df with-column` takes one or more expressions. Each new column is named after its alias. Without an alias it gets the expression's own name, e.g. `a + b`. A name that already exists replaces that column.
 
-```nu
-... | df with-column "a + b" --as sum
-... | df with-column "a + b as sum"
-```
-
-`df aggregate`:
+`df aggregate` takes group-by and aggregate expressions:
 
 ```nu
 [[g v]; [a 1] [a 2] [b 3]]
-    | df aggregate --group [g] --agg ["sum(v) as total" "count(*) as n"]
+    | df aggregate --group [g] --agg [
+        (df expr col v | df expr sum | df expr alias total)
+        (df expr sql "count(*)" | df expr alias n)
+      ]
     | df collect
 ```
 
@@ -167,7 +187,7 @@ Join types: `inner` (default), `left`, `right`, `full`, `semi`, `anti`. Use `--l
 
 `df rename {old: new}`.
 
-`df distinct` optionally takes column names. `df drop` takes column names. `df sample --n 10` reservoir-samples in one pass over the plan.
+`df distinct` optionally takes column names or expressions. `df drop` takes column names. `df sample --n 10` reservoir-samples in one pass over the plan.
 
 Anything awkward is `df sql`. That is the escape hatch, and it is a complete one.
 
@@ -186,7 +206,7 @@ Type comes from the extension, or `--type`.
 df open data/*.parquet
 df open events/ --type parquet --as events
 df open dump.csv --no-header --delimiter "|"
-df open sales.parquet | df filter "year = 2024" | df save out.parquet
+df open sales.parquet | df filter ((df expr col year) == 2024) | df save out.parquet
 ```
 
 Parquet directories and globs are ListingTable scans. Hive-style partitions work the way DataFusion does. Saving to a path that exists fails unless you pass `--force`.
@@ -231,7 +251,7 @@ Arrow to Nu, on preview / collect: signed ints become int, unsigned ints that fi
 
 ## Commands
 
-Parent `df` only prints help.
+Parent `df` and `df expr` only print help.
 
 **Scan and catalog.** `df open`, `df save`, `df sql`, `df register`, `df unregister`, `df tables`
 
@@ -239,19 +259,21 @@ Parent `df` only prints help.
 
 **Shape the plan.** `df select`, `df filter`, `df with-column`, `df drop`, `df sort`, `df limit`, `df join`, `df aggregate`, `df distinct`, `df union`, `df rename`, `df cast`
 
+**Build expressions.** `df expr col`, `df expr lit`, `df expr sql`, `df expr alias`, `df expr is-in`, `df expr sum`, `df expr count`, `df expr min`, `df expr max`, `df expr avg`, `df expr median`, plus operators on expressions
+
 ## Compared with `nu_plugin_polars`
 
 Both plugins exist because Nushell tables are a bad store for tens of millions of rows. Both run as a separate process, stash the real frame behind a UUID custom value, disable plugin GC while that cache has entries, and open parquet/csv without collecting first.
 
 They are not interchangeable.
 
-**Engine.** Polars is Polars. This is DataFusion 55 on Arrow. Predicate pushdown, SQL planning, and file listing come from DataFusion. If you already live in the Arrow/parquet ecosystem, this plugin talks that dialect. If you already have Polars-shaped muscle memory (`col`, `lit`, `over`, selectors), stay on `nu_plugin_polars`.
+**Engine.** Polars is Polars. This is DataFusion 55 on Arrow. Predicate pushdown, SQL planning, and file listing come from DataFusion. If you already live in the Arrow/parquet ecosystem, this plugin talks that dialect. Expressions here follow the Polars shape (`df expr col`, `df expr lit`, operators), but the vocabulary is much smaller: no `over`, no selectors, no `when`/`otherwise` yet.
 
 **Conversion.** Polars is explicit: `polars into-df` / `polars into-nu`. Easy to explain, easy to forget, and `into-nu` on a large frame hurts. Here, Nu tables convert on the way in, print is a preview, and `df collect` is capped. That is the whole point of this plugin's UX.
 
 **SQL.** Polars in Nushell implements a slice of SQL with `sqlparser` over LazyFrames. Joins and catalog tables are limited. DataFusion SQL is the product. Multi-table queries against registered scans are a normal thing to do here.
 
-**Expressions.** Polars ships `polars col`, `polars lit`, `when`/`otherwise`, dtype selectors, and expression custom values. That is why it has on the order of 150 commands. This plugin has 25 verbs plus a help stub. Filters look like `"amount > 1000"`. If you need more, write SQL.
+**Expressions.** Both plugins use expression custom values. Polars ships `polars col`, `polars lit`, `when`/`otherwise`, dtype selectors, window functions and many string/date kernels, which is why it has on the order of 150 commands. This plugin keeps a small set of `df expr` constructors and fills the gap with `df expr sql`: any scalar or aggregate SQL expression DataFusion understands can become an expression.
 
 **Lazy vs eager.** Polars has both `NuDataFrame` and `NuLazyFrame`, plus `polars into-lazy` / `collect` to move between them. DataFusion DataFrames are always a plan. There is no eager twin. Execution is an action, not a type.
 
@@ -261,7 +283,7 @@ They are not interchangeable.
 
 **Where it lives.** Polars is in the Nushell tree and tracks workspace versions. This crate is standalone, path-dep'd on `../nushell` for development.
 
-**What Polars still does better.** The command set is far wider: rolling aggregations, time-series helpers, string kernels as first-class commands, cloud object-store options, more file formats (Avro), and an expression system that composes without dropping into SQL. If your workflow is "Polars in the shell," use that plugin.
+**What Polars still does better.** The command set is far wider: rolling aggregations, time-series helpers, string kernels as first-class commands, cloud object-store options, more file formats (Avro), and a far larger expression vocabulary that rarely needs SQL. If your workflow is "Polars in the shell," use that plugin.
 
 **What this plugin is for.** Open a large parquet (or a directory of them), filter and aggregate with SQL or a short DataFrame pipeline, write the result back to parquet, and only `collect` when you need a small Nu table. That loop is the design.
 
@@ -274,7 +296,7 @@ You can load both plugins. They do not share handles. A Polars dataframe is not 
 - Tokio runtime on the plugin struct. DataFusion calls are `block_on`'d.
 - MIT license. See `LICENSE`.
 
-`cargo test --lib` runs conversion, SQL `this` injection, and a parquet roundtrip. Full `PluginTest` examples need `nu-plugin-test-support`; that currently fails to compile against some Nushell trees because of an unmatched `ServerCommunicationIo::LocalSocket` arm in `nu-plugin-engine`.
+`cargo test` runs the unit tests plus every command example that declares a `result`. As in `nu_plugin_polars`, examples are evaluated in a real Nushell engine via `nu-plugin-test-support` (see `src/test.rs`). Dataframe and expression results are compared through the plugin's `custom_value_partial_cmp`.
 
 ## License
 

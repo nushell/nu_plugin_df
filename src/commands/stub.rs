@@ -24,6 +24,8 @@ Printing a dataframe shows its schema plus the first 20 rows; it does not load t
 
 Large files should be opened with `df open` (parquet/csv/ndjson/arrow). Small Nu tables are converted automatically when piped into a `df` command.
 
+Expressions: commands that compute values (filter, select, with-column, sort, aggregate, distinct) take expressions built with `df expr ...` and operators, e.g. `df filter ((df expr col amount) > 1000)`. A plain string argument is a column name. See `df expr --help`.
+
 SQL: a piped dataframe is visible as table `this` for that `df sql` call. Register named tables with `df open --as name` or `df register`.
 
 `df collect` copies rows into a native Nu table (default 10_000 rows; `--all` disables the cap). Prefer `df save` for large results.

@@ -1,10 +1,9 @@
-use crate::commands::test_table;
-use datafusion::prelude::col;
 use nu_plugin::{EngineInterface, EvaluatedCall, PluginCommand};
 use nu_protocol::{Example, LabeledError, PipelineData, Signature, SyntaxShape, Type, Value};
 
-use crate::commands::category;
+use crate::commands::{category, test_table};
 use crate::error::from_datafusion;
+use crate::expr::exprs_from_values;
 use crate::input::resolve_df;
 use crate::plugin::DfPlugin;
 use crate::values::{CustomValueSupport, NuDataFrame, NuDataFusionType};
@@ -19,12 +18,16 @@ impl PluginCommand for Sort {
     }
 
     fn description(&self) -> &str {
-        "Sort a dataframe by one or more columns."
+        "Sort a dataframe by columns or expressions."
     }
 
     fn signature(&self) -> Signature {
         Signature::build(self.name())
-            .rest("columns", SyntaxShape::String, "Columns to sort by")
+            .rest(
+                "exprs",
+                SyntaxShape::Any,
+                "Column names or expressions to sort by (lists are flattened)",
+            )
             .switch("reverse", "Sort descending", Some('r'))
             .switch("nulls-last", "Place nulls last", None)
             .input_output_type(
@@ -36,18 +39,29 @@ impl PluginCommand for Sort {
     }
 
     fn examples(&self) -> Vec<Example<'_>> {
-        vec![Example {
-            example: "[[a]; [3] [1] [2]] | df sort a | df collect",
-            description: "Sort by column a",
-            result: Some(test_table(
+        let column = |vals: [i64; 3]| {
+            test_table(
                 &["a"],
-                vec![
-                    vec![Value::test_int(1)],
-                    vec![Value::test_int(2)],
-                    vec![Value::test_int(3)],
-                ],
-            )),
-        }]
+                vals.iter().map(|v| vec![Value::test_int(*v)]).collect(),
+            )
+        };
+        vec![
+            Example {
+                example: "[[a]; [3] [1] [2]] | df sort a | df collect",
+                description: "Sort by column a",
+                result: Some(column([1, 2, 3])),
+            },
+            Example {
+                example: "[[a]; [3] [1] [2]] | df sort a --reverse | df collect",
+                description: "Sort by column a, descending",
+                result: Some(column([3, 2, 1])),
+            },
+            Example {
+                example: "[[a]; [3] [1] [2]] | df sort ((df expr col a) mod 3) | df collect",
+                description: "Sort by an expression",
+                result: Some(column([3, 1, 2])),
+            },
+        ]
     }
 
     fn run(
@@ -58,15 +72,15 @@ impl PluginCommand for Sort {
         input: PipelineData,
     ) -> Result<PipelineData, LabeledError> {
         let span = call.head;
-        let cols: Vec<String> = call.rest(0)?;
+        let exprs = exprs_from_values(plugin, call.rest(0)?)?;
         let reverse = call.has_flag("reverse")?;
         let nulls_last = call.has_flag("nulls-last")?;
         let df = resolve_df(plugin, input, span)?;
-        let exprs = cols
-            .iter()
-            .map(|c| col(c).sort(!reverse, !nulls_last))
+        let sorts = exprs
+            .into_iter()
+            .map(|e| e.sort(!reverse, !nulls_last))
             .collect();
-        let out = df.sort(exprs).map_err(|e| from_datafusion(e, span))?;
+        let out = df.sort(sorts).map_err(|e| from_datafusion(e, span))?;
         Ok(PipelineData::value(
             NuDataFrame::new(out).cache_and_to_value(plugin, engine, span)?,
             None,

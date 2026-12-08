@@ -1,10 +1,10 @@
-use crate::commands::test_table;
+use datafusion::logical_expr::Expr;
 use nu_plugin::{EngineInterface, EvaluatedCall, PluginCommand};
 use nu_protocol::{Example, LabeledError, PipelineData, Signature, SyntaxShape, Type, Value};
 
-use crate::commands::category;
-use crate::error::{from_datafusion, shell};
-use crate::expr::parse_sql_expr;
+use crate::commands::{category, test_table};
+use crate::error::from_datafusion;
+use crate::expr::exprs_from_values;
 use crate::input::resolve_df;
 use crate::plugin::DfPlugin;
 use crate::values::{CustomValueSupport, NuDataFrame, NuDataFusionType};
@@ -19,21 +19,19 @@ impl PluginCommand for WithColumn {
     }
 
     fn description(&self) -> &str {
-        "Add or replace a column using a SQL expression."
+        "Add or replace columns computed from expressions."
+    }
+
+    fn extra_description(&self) -> &str {
+        "Each expression's column is named by its `df expr alias`; without an alias the expression's own name (e.g. `a + b`) is used. A name that already exists replaces that column."
     }
 
     fn signature(&self) -> Signature {
         Signature::build(self.name())
-            .required(
-                "expr",
-                SyntaxShape::String,
-                "SQL expression, optionally `expr as name`",
-            )
-            .named(
-                "as",
-                SyntaxShape::String,
-                "Column name if the expression has no alias",
-                Some('a'),
+            .rest(
+                "exprs",
+                SyntaxShape::Any,
+                "Expressions to add, usually aliased (lists are flattened)",
             )
             .input_output_type(
                 NuDataFusionType::DataFrame.nu_type(),
@@ -44,18 +42,32 @@ impl PluginCommand for WithColumn {
     }
 
     fn examples(&self) -> Vec<Example<'_>> {
-        vec![Example {
-            example: r#"[[a b]; [1 2]] | df with-column "a + b" --as sum | df collect"#,
-            description: "Add a computed column",
-            result: Some(test_table(
-                &["a", "b", "sum"],
-                vec![vec![
-                    Value::test_int(1),
-                    Value::test_int(2),
-                    Value::test_int(3),
-                ]],
-            )),
-        }]
+        vec![
+            Example {
+                example: "[[a b]; [1 2]] | df with-column ((df expr col a) + (df expr col b) | df expr alias sum) | df collect",
+                description: "Add a computed column",
+                result: Some(test_table(
+                    &["a", "b", "sum"],
+                    vec![vec![
+                        Value::test_int(1),
+                        Value::test_int(2),
+                        Value::test_int(3),
+                    ]],
+                )),
+            },
+            Example {
+                example: "[[a b]; [1 2]] | df with-column ((df expr col a) * 10 | df expr alias a) ((df expr col b) > 1 | df expr alias big) | df collect",
+                description: "Replace a column and add another",
+                result: Some(test_table(
+                    &["a", "b", "big"],
+                    vec![vec![
+                        Value::test_int(10),
+                        Value::test_int(2),
+                        Value::test_bool(true),
+                    ]],
+                )),
+            },
+        ]
     }
 
     fn run(
@@ -66,55 +78,55 @@ impl PluginCommand for WithColumn {
         input: PipelineData,
     ) -> Result<PipelineData, LabeledError> {
         let span = call.head;
-        let expr_sql: String = call.req(0)?;
-        let df = resolve_df(plugin, input, span)?;
-        let (name, fragment) = split_as(&expr_sql, call.get_flag::<String>("as")?, span)?;
-        let expr = parse_sql_expr(&df, &fragment, span)?;
-        let out = df
-            .with_column(&name, expr)
-            .map_err(|e| from_datafusion(e, span))?;
+        let exprs = exprs_from_values(plugin, call.rest(0)?)?;
+        let mut df = resolve_df(plugin, input, span)?;
+        for expr in exprs {
+            let (name, expr) = named(expr);
+            df = df
+                .with_column(&name, expr)
+                .map_err(|e| from_datafusion(e, span))?;
+        }
         Ok(PipelineData::value(
-            NuDataFrame::new(out).cache_and_to_value(plugin, engine, span)?,
+            NuDataFrame::new(df).cache_and_to_value(plugin, engine, span)?,
             None,
         ))
     }
 }
 
-fn split_as(
-    expr_sql: &str,
-    flag_name: Option<String>,
-    span: nu_protocol::Span,
-) -> Result<(String, String), nu_protocol::ShellError> {
-    if let Some(name) = flag_name {
-        return Ok((name, expr_sql.to_string()));
-    }
-    let lower = expr_sql.to_ascii_lowercase();
-    if let Some(idx) = lower.rfind(" as ") {
-        let fragment = expr_sql[..idx].trim().to_string();
-        let name = expr_sql[idx + 4..].trim().to_string();
-        if name.is_empty() || fragment.is_empty() {
-            return Err(shell(
-                span,
-                "invalid with-column expression",
-                "use `expr as name` or `--as name`",
-            ));
+/// Split an expression into its output column name and the unaliased expression.
+fn named(expr: Expr) -> (String, Expr) {
+    match expr {
+        Expr::Alias(alias) => (alias.name, *alias.expr),
+        other => {
+            let name = other.schema_name().to_string();
+            (name, other)
         }
-        return Ok((name, fragment));
     }
-    Err(shell(
-        span,
-        "missing column name",
-        "pass --as <name> or write `expr as name`",
-    ))
 }
 
 #[cfg(test)]
 mod test {
+    use datafusion::prelude::{col, lit};
+
     use super::*;
     use crate::test::test_df_plugin_command;
 
     #[test]
     fn test_examples() -> Result<(), nu_protocol::ShellError> {
         test_df_plugin_command(&WithColumn)
+    }
+
+    #[test]
+    fn alias_names_the_column() {
+        assert_eq!(
+            named((col("a") + lit(1)).alias("b")),
+            ("b".to_string(), col("a") + lit(1))
+        );
+    }
+
+    #[test]
+    fn unaliased_uses_schema_name() {
+        let (name, _) = named(col("a") + col("b"));
+        assert_eq!(name, "a + b");
     }
 }

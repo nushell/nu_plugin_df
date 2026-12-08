@@ -2,11 +2,14 @@ use std::cmp::Ordering;
 use std::sync::Arc;
 
 use datafusion::logical_expr::Expr;
-use nu_protocol::{CustomValue, LabeledError, ShellError, Span, Value};
+use nu_plugin::EngineInterface;
+use nu_protocol::ast::Operator;
+use nu_protocol::{CustomValue, LabeledError, ShellError, Span, Spanned, Value};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::cache::Cacheable;
+use crate::expr::apply_operator;
 use crate::plugin::DfPlugin;
 use crate::values::{
     CustomValueSupport, NuDataFusionCustomValue, NuDataFusionObject, NuDataFusionType,
@@ -110,6 +113,19 @@ impl NuDataFusionCustomValue for NuExpressionCustomValue {
         };
         let this = NuExpression::try_from_custom_value(plugin, self, Span::unknown())?;
         Ok((this.inner == other.inner).then_some(Ordering::Equal))
+    }
+
+    fn custom_value_operation(
+        &self,
+        plugin: &DfPlugin,
+        engine: &EngineInterface,
+        operator: Spanned<Operator>,
+        right: Value,
+        span: Span,
+    ) -> Result<Value, LabeledError> {
+        let left = NuExpression::try_from_custom_value(plugin, self, span)?.into_expr();
+        let expr = apply_operator(plugin, left, operator, &right)?;
+        NuExpression::new(expr).cache_and_to_value(plugin, engine, span)
     }
 }
 

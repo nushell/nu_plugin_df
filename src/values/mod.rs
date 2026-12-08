@@ -7,7 +7,8 @@ pub use expression::{NuExpression, NuExpressionCustomValue};
 use std::cmp::Ordering;
 
 use nu_plugin::EngineInterface;
-use nu_protocol::{CustomValue, LabeledError, Span, Type, Value};
+use nu_protocol::ast::Operator;
+use nu_protocol::{CustomValue, LabeledError, Span, Spanned, Type, Value};
 use uuid::Uuid;
 
 use crate::cache::Cacheable;
@@ -128,6 +129,24 @@ pub trait NuDataFusionCustomValue: CustomValue {
     ) -> Result<Value, LabeledError> {
         Self::ObjectType::try_from_custom_value(plugin, self, span)?.base_value(plugin, span)
     }
+
+    /// Evaluate `self <operator> right`. Unsupported unless overridden.
+    fn custom_value_operation(
+        &self,
+        _plugin: &DfPlugin,
+        _engine: &EngineInterface,
+        operator: Spanned<Operator>,
+        _right: Value,
+        _span: Span,
+    ) -> Result<Value, LabeledError> {
+        let type_name = Self::ObjectType::get_type_static().name();
+        Err(
+            LabeledError::new(format!("operators are not supported on {type_name}")).with_label(
+                format!("`{}` is not supported here", operator.item),
+                operator.span,
+            ),
+        )
+    }
 }
 
 /// Dispatches plugin-level custom value hooks to the concrete type.
@@ -177,6 +196,22 @@ impl CustomValueType {
         match self {
             Self::DataFrame(cv) => cv.custom_value_partial_cmp(plugin, other),
             Self::Expression(cv) => cv.custom_value_partial_cmp(plugin, other),
+        }
+    }
+
+    pub fn custom_value_operation(
+        &self,
+        plugin: &DfPlugin,
+        engine: &EngineInterface,
+        operator: Spanned<Operator>,
+        right: Value,
+        span: Span,
+    ) -> Result<Value, LabeledError> {
+        match self {
+            Self::DataFrame(cv) => cv.custom_value_operation(plugin, engine, operator, right, span),
+            Self::Expression(cv) => {
+                cv.custom_value_operation(plugin, engine, operator, right, span)
+            }
         }
     }
 }
