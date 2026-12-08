@@ -1,3 +1,4 @@
+use std::cmp::Ordering;
 use std::future::Future;
 
 use datafusion::prelude::SessionContext;
@@ -82,6 +83,16 @@ impl Plugin for DfPlugin {
         let span = custom_value.span;
         CustomValueType::try_from_custom_value(custom_value.item.as_ref(), span)?
             .custom_value_to_base_value(self, span)
+    }
+
+    fn custom_value_partial_cmp(
+        &self,
+        _engine: &EngineInterface,
+        custom_value: Box<dyn CustomValue>,
+        other_value: Value,
+    ) -> Result<Option<Ordering>, LabeledError> {
+        CustomValueType::try_from_custom_value(custom_value.as_ref(), other_value.span())?
+            .custom_value_partial_cmp(self, other_value)
     }
 
     fn custom_value_dropped(

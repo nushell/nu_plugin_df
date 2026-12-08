@@ -1,5 +1,6 @@
+use crate::commands::test_table;
 use nu_plugin::{EngineInterface, EvaluatedCall, PluginCommand};
-use nu_protocol::{Example, LabeledError, PipelineData, Signature, SyntaxShape, Type};
+use nu_protocol::{Example, LabeledError, PipelineData, Signature, SyntaxShape, Type, Value};
 
 use crate::commands::category;
 use crate::input::resolve_df;
@@ -40,7 +41,7 @@ impl PluginCommand for Register {
         vec![Example {
             example: r#"[[a]; [1]] | df register nums; df sql "select * from nums" | df collect"#,
             description: "Register a table and query it",
-            result: None,
+            result: Some(test_table(&["a"], vec![vec![Value::test_int(1)]])),
         }]
     }
 
@@ -68,5 +69,16 @@ impl PluginCommand for Register {
             NuDataFrame::new(df).cache_and_to_value(plugin, engine, span)?,
             None,
         ))
+    }
+}
+
+#[cfg(test)]
+mod test {
+    use super::*;
+    use crate::test::test_df_plugin_command;
+
+    #[test]
+    fn test_examples() -> Result<(), nu_protocol::ShellError> {
+        test_df_plugin_command(&Register)
     }
 }

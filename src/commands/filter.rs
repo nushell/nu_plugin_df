@@ -1,5 +1,6 @@
+use crate::commands::test_table;
 use nu_plugin::{EngineInterface, EvaluatedCall, PluginCommand};
-use nu_protocol::{Example, LabeledError, PipelineData, Signature, SyntaxShape, Type};
+use nu_protocol::{Example, LabeledError, PipelineData, Signature, SyntaxShape, Type, Value};
 
 use crate::commands::category;
 use crate::error::from_datafusion;
@@ -40,7 +41,10 @@ impl PluginCommand for Filter {
         vec![Example {
             example: r#"[[a b]; [1 2] [3 4]] | df filter "a > 1" | df collect"#,
             description: "Filter rows with a SQL predicate",
-            result: None,
+            result: Some(test_table(
+                &["a", "b"],
+                vec![vec![Value::test_int(3), Value::test_int(4)]],
+            )),
         }]
     }
 
@@ -60,5 +64,16 @@ impl PluginCommand for Filter {
             NuDataFrame::new(out).cache_and_to_value(plugin, engine, span)?,
             None,
         ))
+    }
+}
+
+#[cfg(test)]
+mod test {
+    use super::*;
+    use crate::test::test_df_plugin_command;
+
+    #[test]
+    fn test_examples() -> Result<(), nu_protocol::ShellError> {
+        test_df_plugin_command(&Filter)
     }
 }

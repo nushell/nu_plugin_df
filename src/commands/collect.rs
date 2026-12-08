@@ -1,3 +1,4 @@
+use crate::commands::test_table;
 use nu_plugin::{EngineInterface, EvaluatedCall, PluginCommand};
 use nu_protocol::{
     Example, LabeledError, PipelineData, PipelineMetadata, Record, Signature, SyntaxShape, Type,
@@ -49,7 +50,13 @@ impl PluginCommand for Collect {
         vec![Example {
             example: "[[a b]; [1 2] [3 4]] | df collect",
             description: "Collect a small table through DataFusion",
-            result: None,
+            result: Some(test_table(
+                &["a", "b"],
+                vec![
+                    vec![Value::test_int(1), Value::test_int(2)],
+                    vec![Value::test_int(3), Value::test_int(4)],
+                ],
+            )),
         }]
     }
 
@@ -80,5 +87,16 @@ impl PluginCommand for Collect {
             None
         };
         Ok(PipelineData::value(value, metadata))
+    }
+}
+
+#[cfg(test)]
+mod test {
+    use super::*;
+    use crate::test::test_df_plugin_command;
+
+    #[test]
+    fn test_examples() -> Result<(), nu_protocol::ShellError> {
+        test_df_plugin_command(&Collect)
     }
 }

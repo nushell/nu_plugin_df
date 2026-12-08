@@ -1,3 +1,4 @@
+use std::cmp::Ordering;
 use std::sync::Arc;
 
 use datafusion::dataframe::DataFrame;
@@ -8,6 +9,7 @@ use uuid::Uuid;
 use crate::cache::Cacheable;
 use crate::convert::collect_to_nu;
 use crate::error::from_datafusion;
+use crate::input::resolve_value;
 use crate::plugin::DfPlugin;
 use crate::values::{
     CustomValueSupport, NuDataFusionCustomValue, NuDataFusionObject, NuDataFusionType, PREVIEW_ROWS,
@@ -36,6 +38,9 @@ impl NuDataFrame {
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct NuDataFrameCustomValue {
     pub id: Uuid,
+    /// Set when created in this process (see [`NuDataFusionCustomValue::object`]).
+    #[serde(skip)]
+    pub dataframe: Option<NuDataFrame>,
 }
 
 impl Cacheable for NuDataFrame {
@@ -65,7 +70,10 @@ impl CustomValueSupport for NuDataFrame {
     }
 
     fn custom_value(self) -> Self::CV {
-        NuDataFrameCustomValue { id: self.id }
+        NuDataFrameCustomValue {
+            id: self.id,
+            dataframe: Some(self),
+        }
     }
 
     fn base_value(self, plugin: &DfPlugin, span: Span) -> Result<Value, LabeledError> {
@@ -83,6 +91,26 @@ impl NuDataFusionCustomValue for NuDataFrameCustomValue {
 
     fn id(&self) -> &Uuid {
         &self.id
+    }
+
+    fn object(&self) -> Option<&NuDataFrame> {
+        self.dataframe.as_ref()
+    }
+
+    fn custom_value_partial_cmp(
+        &self,
+        plugin: &DfPlugin,
+        other: Value,
+    ) -> Result<Option<Ordering>, LabeledError> {
+        let span = other.span();
+        let this = NuDataFrame::try_from_custom_value(plugin, self, span)?.into_df();
+        // Anything that isn't a dataframe or a Nu table is simply unequal.
+        let Ok(other) = resolve_value(plugin, other, span) else {
+            return Ok(None);
+        };
+        let (this, _) = collect_to_nu(plugin, this, span, None)?;
+        let (other, _) = collect_to_nu(plugin, other, span, None)?;
+        Ok((this == other).then_some(Ordering::Equal))
     }
 }
 

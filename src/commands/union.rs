@@ -1,3 +1,4 @@
+use crate::commands::test_table;
 use nu_plugin::{EngineInterface, EvaluatedCall, PluginCommand};
 use nu_protocol::{Example, LabeledError, PipelineData, Signature, SyntaxShape, Type, Value};
 
@@ -38,9 +39,12 @@ impl PluginCommand for Union {
 
     fn examples(&self) -> Vec<Example<'_>> {
         vec![Example {
-            example: r#"let o = ([[a]; [3]] | df from-nu); [[a]; [1]] | df union $o | df collect"#,
+            example: r#"let o = ([[a]; [3]] | df from-nu); [[a]; [1]] | df union $o | df sort a | df collect"#,
             description: "Union two dataframes",
-            result: None,
+            result: Some(test_table(
+                &["a"],
+                vec![vec![Value::test_int(1)], vec![Value::test_int(3)]],
+            )),
         }]
     }
 
@@ -76,5 +80,16 @@ impl PluginCommand for Union {
             NuDataFrame::new(out).cache_and_to_value(plugin, engine, span)?,
             None,
         ))
+    }
+}
+
+#[cfg(test)]
+mod test {
+    use super::*;
+    use crate::test::test_df_plugin_command;
+
+    #[test]
+    fn test_examples() -> Result<(), nu_protocol::ShellError> {
+        test_df_plugin_command(&Union)
     }
 }

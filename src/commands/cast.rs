@@ -1,6 +1,7 @@
+use crate::commands::test_table;
 use datafusion::logical_expr::{Expr, cast, col};
 use nu_plugin::{EngineInterface, EvaluatedCall, PluginCommand};
-use nu_protocol::{Example, LabeledError, PipelineData, Signature, SyntaxShape, Type};
+use nu_protocol::{Example, LabeledError, PipelineData, Signature, SyntaxShape, Type, Value};
 
 use crate::commands::category;
 use crate::convert::parse_arrow_type;
@@ -38,7 +39,14 @@ impl PluginCommand for Cast {
         vec![Example {
             example: r#"[[a]; [1]] | df cast a utf8 | df schema"#,
             description: "Cast a column to utf8",
-            result: None,
+            result: Some(test_table(
+                &["name", "type", "nullable"],
+                vec![vec![
+                    Value::test_string("a"),
+                    Value::test_string("utf8"),
+                    Value::test_bool(true),
+                ]],
+            )),
         }]
     }
 
@@ -68,5 +76,16 @@ impl PluginCommand for Cast {
             NuDataFrame::new(out).cache_and_to_value(plugin, engine, span)?,
             None,
         ))
+    }
+}
+
+#[cfg(test)]
+mod test {
+    use super::*;
+    use crate::test::test_df_plugin_command;
+
+    #[test]
+    fn test_examples() -> Result<(), nu_protocol::ShellError> {
+        test_df_plugin_command(&Cast)
     }
 }

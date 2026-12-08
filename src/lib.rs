@@ -8,6 +8,8 @@ mod expr;
 mod input;
 mod plugin;
 mod session;
+#[cfg(test)]
+mod test;
 mod values;
 
 pub use plugin::DfPlugin;

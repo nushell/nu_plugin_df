@@ -1,5 +1,6 @@
+use crate::commands::test_table;
 use nu_plugin::{EngineInterface, EvaluatedCall, PluginCommand};
-use nu_protocol::{Example, LabeledError, PipelineData, Signature, Type};
+use nu_protocol::{Example, LabeledError, PipelineData, Signature, Type, Value};
 
 use crate::commands::category;
 use crate::input::resolve_df;
@@ -33,7 +34,13 @@ impl PluginCommand for FromNu {
         vec![Example {
             example: "[[a b]; [1 2] [3 4]] | df from-nu | df collect",
             description: "Convert a table to a dataframe and back",
-            result: None,
+            result: Some(test_table(
+                &["a", "b"],
+                vec![
+                    vec![Value::test_int(1), Value::test_int(2)],
+                    vec![Value::test_int(3), Value::test_int(4)],
+                ],
+            )),
         }]
     }
 
@@ -50,5 +57,16 @@ impl PluginCommand for FromNu {
             NuDataFrame::new(df).cache_and_to_value(plugin, engine, span)?,
             None,
         ))
+    }
+}
+
+#[cfg(test)]
+mod test {
+    use super::*;
+    use crate::test::test_df_plugin_command;
+
+    #[test]
+    fn test_examples() -> Result<(), nu_protocol::ShellError> {
+        test_df_plugin_command(&FromNu)
     }
 }

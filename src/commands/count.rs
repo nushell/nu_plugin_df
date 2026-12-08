@@ -47,3 +47,14 @@ impl PluginCommand for Count {
         Ok(PipelineData::value(Value::int(n as i64, span), None))
     }
 }
+
+#[cfg(test)]
+mod test {
+    use super::*;
+    use crate::test::test_df_plugin_command;
+
+    #[test]
+    fn test_examples() -> Result<(), nu_protocol::ShellError> {
+        test_df_plugin_command(&Count)
+    }
+}

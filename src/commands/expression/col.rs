@@ -1,12 +1,12 @@
 use datafusion::common::Column;
 use datafusion::logical_expr::Expr;
 use nu_plugin::{EngineInterface, EvaluatedCall, PluginCommand};
-use nu_protocol::{Example, LabeledError, PipelineData, Signature, SyntaxShape, Type};
+use nu_protocol::{Example, LabeledError, PipelineData, Signature, Span, SyntaxShape, Type};
 
 use crate::commands::category;
 use crate::commands::expression::expr_output;
 use crate::plugin::DfPlugin;
-use crate::values::NuDataFusionType;
+use crate::values::{CustomValueSupport, NuDataFusionType, NuExpression};
 
 pub struct ExprCol;
 
@@ -43,12 +43,18 @@ impl PluginCommand for ExprCol {
             Example {
                 example: "df expr col amount",
                 description: "Reference the column `amount`",
-                result: None,
+                result: Some(
+                    NuExpression::new(make_col("amount".into(), None))
+                        .into_value(Span::test_data()),
+                ),
             },
             Example {
                 example: "df expr col id --relation orders",
                 description: "Reference `orders.id`",
-                result: None,
+                result: Some(
+                    NuExpression::new(make_col("id".into(), Some("orders".into())))
+                        .into_value(Span::test_data()),
+                ),
             },
         ]
     }
@@ -76,6 +82,12 @@ fn make_col(name: String, relation: Option<String>) -> Expr {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test::test_df_plugin_command;
+
+    #[test]
+    fn test_examples() -> Result<(), nu_protocol::ShellError> {
+        test_df_plugin_command(&ExprCol)
+    }
 
     #[test]
     fn dotted_name_is_not_split() {

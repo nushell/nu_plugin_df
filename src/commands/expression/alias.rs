@@ -1,12 +1,13 @@
 use datafusion::logical_expr::Expr;
+use datafusion::prelude::col;
 use nu_plugin::{EngineInterface, EvaluatedCall, PluginCommand};
-use nu_protocol::{Example, LabeledError, PipelineData, Signature, SyntaxShape};
+use nu_protocol::{Example, LabeledError, PipelineData, Signature, Span, SyntaxShape};
 
 use crate::commands::category;
 use crate::commands::expression::expr_output;
 use crate::input::resolve_expr;
 use crate::plugin::DfPlugin;
-use crate::values::NuDataFusionType;
+use crate::values::{CustomValueSupport, NuDataFusionType, NuExpression};
 
 pub struct ExprAlias;
 
@@ -35,7 +36,7 @@ impl PluginCommand for ExprAlias {
         vec![Example {
             example: "df expr col a | df expr alias b",
             description: "Rename column `a` to `b`",
-            result: None,
+            result: Some(NuExpression::new(col("a").alias("b")).into_value(Span::test_data())),
         }]
     }
 
@@ -59,9 +60,13 @@ fn alias(expr: Expr, name: String) -> Expr {
 
 #[cfg(test)]
 mod tests {
-    use datafusion::prelude::col;
-
     use super::*;
+    use crate::test::test_df_plugin_command;
+
+    #[test]
+    fn test_examples() -> Result<(), nu_protocol::ShellError> {
+        test_df_plugin_command(&ExprAlias)
+    }
 
     #[test]
     fn alias_displays_as() {

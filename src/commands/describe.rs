@@ -1,5 +1,6 @@
+use crate::commands::test_table;
 use nu_plugin::{EngineInterface, EvaluatedCall, PluginCommand};
-use nu_protocol::{Example, LabeledError, PipelineData, Signature, Type};
+use nu_protocol::{Example, LabeledError, PipelineData, Signature, Type, Value};
 
 use crate::commands::category;
 use crate::convert::collect_to_nu;
@@ -31,7 +32,18 @@ impl PluginCommand for Describe {
         vec![Example {
             example: "[[a]; [1] [2] [3]] | df describe",
             description: "Describe a numeric column",
-            result: None,
+            result: Some(test_table(
+                &["describe", "a"],
+                vec![
+                    vec![Value::test_string("count"), Value::test_float(3.0)],
+                    vec![Value::test_string("null_count"), Value::test_float(0.0)],
+                    vec![Value::test_string("mean"), Value::test_float(2.0)],
+                    vec![Value::test_string("std"), Value::test_float(1.0)],
+                    vec![Value::test_string("min"), Value::test_float(1.0)],
+                    vec![Value::test_string("max"), Value::test_float(3.0)],
+                    vec![Value::test_string("median"), Value::test_float(2.0)],
+                ],
+            )),
         }]
     }
 
@@ -47,5 +59,16 @@ impl PluginCommand for Describe {
         let described = plugin.block_on(df.describe(), span)?;
         let (value, _) = collect_to_nu(plugin, described, span, None)?;
         Ok(PipelineData::value(value, None))
+    }
+}
+
+#[cfg(test)]
+mod test {
+    use super::*;
+    use crate::test::test_df_plugin_command;
+
+    #[test]
+    fn test_examples() -> Result<(), nu_protocol::ShellError> {
+        test_df_plugin_command(&Describe)
     }
 }

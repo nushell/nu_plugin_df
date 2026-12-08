@@ -1,5 +1,6 @@
+use crate::commands::test_table;
 use nu_plugin::{EngineInterface, EvaluatedCall, PluginCommand};
-use nu_protocol::{Example, LabeledError, PipelineData, Signature, SyntaxShape, Type};
+use nu_protocol::{Example, LabeledError, PipelineData, Signature, SyntaxShape, Type, Value};
 
 use crate::commands::category;
 use crate::error::{from_datafusion, shell};
@@ -46,7 +47,14 @@ impl PluginCommand for WithColumn {
         vec![Example {
             example: r#"[[a b]; [1 2]] | df with-column "a + b" --as sum | df collect"#,
             description: "Add a computed column",
-            result: None,
+            result: Some(test_table(
+                &["a", "b", "sum"],
+                vec![vec![
+                    Value::test_int(1),
+                    Value::test_int(2),
+                    Value::test_int(3),
+                ]],
+            )),
         }]
     }
 
@@ -98,4 +106,15 @@ fn split_as(
         "missing column name",
         "pass --as <name> or write `expr as name`",
     ))
+}
+
+#[cfg(test)]
+mod test {
+    use super::*;
+    use crate::test::test_df_plugin_command;
+
+    #[test]
+    fn test_examples() -> Result<(), nu_protocol::ShellError> {
+        test_df_plugin_command(&WithColumn)
+    }
 }

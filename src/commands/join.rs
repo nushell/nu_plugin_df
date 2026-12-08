@@ -1,3 +1,4 @@
+use crate::commands::test_table;
 use datafusion::common::Column;
 use datafusion::prelude::{DataFrame, Expr, JoinType, coalesce, col};
 use nu_plugin::{EngineInterface, EvaluatedCall, PluginCommand};
@@ -71,7 +72,14 @@ impl PluginCommand for Join {
         vec![Example {
             example: r#"let r = ([[id n]; [1 x]] | df from-nu); [[id v]; [1 10]] | df join $r --on [id] | df collect"#,
             description: "Inner join two dataframes on id",
-            result: None,
+            result: Some(test_table(
+                &["id", "v", "n"],
+                vec![vec![
+                    Value::test_int(1),
+                    Value::test_int(10),
+                    Value::test_string("x"),
+                ]],
+            )),
         }]
     }
 
@@ -255,6 +263,12 @@ mod tests {
     use std::sync::Arc;
 
     use super::*;
+    use crate::test::test_df_plugin_command;
+
+    #[test]
+    fn test_examples() -> Result<(), nu_protocol::ShellError> {
+        test_df_plugin_command(&Join)
+    }
 
     fn df(ctx: &SessionContext, xs: Vec<i64>, ys: Vec<&str>) -> DataFrame {
         let schema = Arc::new(Schema::new(vec![

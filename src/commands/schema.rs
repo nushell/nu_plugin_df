@@ -1,7 +1,8 @@
 use std::sync::Arc;
 
+use crate::commands::test_table;
 use nu_plugin::{EngineInterface, EvaluatedCall, PluginCommand};
-use nu_protocol::{Example, LabeledError, PipelineData, Signature, Type};
+use nu_protocol::{Example, LabeledError, PipelineData, Signature, Type, Value};
 
 use crate::commands::category;
 use crate::convert::schema_to_nu;
@@ -33,7 +34,21 @@ impl PluginCommand for SchemaCmd {
         vec![Example {
             example: "[[a b]; [1 2]] | df schema",
             description: "Inspect schema of a Nu table via DataFusion",
-            result: None,
+            result: Some(test_table(
+                &["name", "type", "nullable"],
+                vec![
+                    vec![
+                        Value::test_string("a"),
+                        Value::test_string("int64"),
+                        Value::test_bool(true),
+                    ],
+                    vec![
+                        Value::test_string("b"),
+                        Value::test_string("int64"),
+                        Value::test_bool(true),
+                    ],
+                ],
+            )),
         }]
     }
 
@@ -48,5 +63,16 @@ impl PluginCommand for SchemaCmd {
         let df = resolve_df(plugin, input, span)?;
         let schema = Arc::new(df.schema().as_arrow().clone());
         Ok(PipelineData::value(schema_to_nu(schema, span), None))
+    }
+}
+
+#[cfg(test)]
+mod test {
+    use super::*;
+    use crate::test::test_df_plugin_command;
+
+    #[test]
+    fn test_examples() -> Result<(), nu_protocol::ShellError> {
+        test_df_plugin_command(&SchemaCmd)
     }
 }

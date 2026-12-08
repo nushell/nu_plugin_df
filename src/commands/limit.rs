@@ -1,5 +1,6 @@
+use crate::commands::test_table;
 use nu_plugin::{EngineInterface, EvaluatedCall, PluginCommand};
-use nu_protocol::{Example, LabeledError, PipelineData, Signature, SyntaxShape, Type};
+use nu_protocol::{Example, LabeledError, PipelineData, Signature, SyntaxShape, Type, Value};
 
 use crate::commands::category;
 use crate::error::from_datafusion;
@@ -36,7 +37,10 @@ impl PluginCommand for Limit {
         vec![Example {
             example: "[[a]; [1] [2] [3]] | df limit 2 | df collect",
             description: "Keep the first two rows",
-            result: None,
+            result: Some(test_table(
+                &["a"],
+                vec![vec![Value::test_int(1)], vec![Value::test_int(2)]],
+            )),
         }]
     }
 
@@ -58,5 +62,16 @@ impl PluginCommand for Limit {
             NuDataFrame::new(out).cache_and_to_value(plugin, engine, span)?,
             None,
         ))
+    }
+}
+
+#[cfg(test)]
+mod test {
+    use super::*;
+    use crate::test::test_df_plugin_command;
+
+    #[test]
+    fn test_examples() -> Result<(), nu_protocol::ShellError> {
+        test_df_plugin_command(&Limit)
     }
 }

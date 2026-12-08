@@ -5,15 +5,15 @@ use datafusion::arrow::datatypes::{DataType, Field};
 use datafusion::common::{Column, DFSchema, SchemaError, TableReference};
 use datafusion::error::{DataFusionError, Result as DfResult};
 use datafusion::logical_expr::Expr;
-use datafusion::prelude::SessionContext;
+use datafusion::prelude::{SessionContext, col, lit};
 use nu_plugin::{EngineInterface, EvaluatedCall, PluginCommand};
-use nu_protocol::{Example, LabeledError, PipelineData, Signature, SyntaxShape, Type};
+use nu_protocol::{Example, LabeledError, PipelineData, Signature, Span, SyntaxShape, Type};
 
 use crate::commands::category;
 use crate::commands::expression::expr_output;
 use crate::error::from_datafusion;
 use crate::plugin::DfPlugin;
-use crate::values::NuDataFusionType;
+use crate::values::{CustomValueSupport, NuDataFusionType, NuExpression};
 
 pub struct ExprSql;
 
@@ -47,7 +47,10 @@ impl PluginCommand for ExprSql {
         vec![Example {
             example: r#"df expr sql "amount * 2 > 1000""#,
             description: "Parse a SQL predicate",
-            result: None,
+            result: Some(
+                NuExpression::new((col("amount") * lit(2i64)).gt(lit(1000i64)))
+                    .into_value(Span::test_data()),
+            ),
         }]
     }
 
@@ -113,6 +116,12 @@ mod tests {
     use datafusion::logical_expr::BinaryExpr;
 
     use super::*;
+    use crate::test::test_df_plugin_command;
+
+    #[test]
+    fn test_examples() -> Result<(), nu_protocol::ShellError> {
+        test_df_plugin_command(&ExprSql)
+    }
 
     #[test]
     fn parses_unresolved_columns() {

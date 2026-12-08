@@ -1,3 +1,4 @@
+use std::cmp::Ordering;
 use std::sync::Arc;
 
 use datafusion::logical_expr::Expr;
@@ -45,6 +46,9 @@ impl From<Expr> for NuExpression {
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct NuExpressionCustomValue {
     pub id: Uuid,
+    /// Set when created in this process (see [`NuDataFusionCustomValue::object`]).
+    #[serde(skip)]
+    pub expression: Option<NuExpression>,
 }
 
 impl Cacheable for NuExpression {
@@ -74,7 +78,10 @@ impl CustomValueSupport for NuExpression {
     }
 
     fn custom_value(self) -> Self::CV {
-        NuExpressionCustomValue { id: self.id }
+        NuExpressionCustomValue {
+            id: self.id,
+            expression: Some(self),
+        }
     }
 
     fn base_value(self, _plugin: &DfPlugin, span: Span) -> Result<Value, LabeledError> {
@@ -87,6 +94,22 @@ impl NuDataFusionCustomValue for NuExpressionCustomValue {
 
     fn id(&self) -> &Uuid {
         &self.id
+    }
+
+    fn object(&self) -> Option<&NuExpression> {
+        self.expression.as_ref()
+    }
+
+    fn custom_value_partial_cmp(
+        &self,
+        plugin: &DfPlugin,
+        other: Value,
+    ) -> Result<Option<Ordering>, LabeledError> {
+        let Ok(other) = NuExpression::try_from_value(plugin, &other) else {
+            return Ok(None);
+        };
+        let this = NuExpression::try_from_custom_value(plugin, self, Span::unknown())?;
+        Ok((this.inner == other.inner).then_some(Ordering::Equal))
     }
 }
 
@@ -125,22 +148,14 @@ mod tests {
     use datafusion::prelude::{SessionContext, col, lit};
 
     use super::*;
-    use crate::plugin::EngineWrapper;
+    use crate::test::TestEngine;
     use crate::values::{CustomValueType, NuDataFrame};
-
-    struct MockEngine;
-
-    impl EngineWrapper for &MockEngine {
-        fn set_gc_disabled(&self, _disabled: bool) -> Result<(), ShellError> {
-            Ok(())
-        }
-    }
 
     fn insert<T: Cacheable>(plugin: &DfPlugin, value: &T) {
         plugin
             .cache
             .insert(
-                &MockEngine,
+                &TestEngine,
                 *value.cache_id(),
                 value.to_cache_value(),
                 Span::test_data(),

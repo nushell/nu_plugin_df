@@ -4,6 +4,8 @@ mod expression;
 pub use dataframe::{NuDataFrame, NuDataFrameCustomValue};
 pub use expression::{NuExpression, NuExpressionCustomValue};
 
+use std::cmp::Ordering;
+
 use nu_plugin::EngineInterface;
 use nu_protocol::{CustomValue, LabeledError, Span, Type, Value};
 use uuid::Uuid;
@@ -63,6 +65,11 @@ pub trait CustomValueSupport: Cacheable {
         cv: &Self::CV,
         span: Span,
     ) -> Result<Self, LabeledError> {
+        // A custom value created in this process still carries its object;
+        // one that came back from Nushell only has the id.
+        if let Some(object) = cv.object() {
+            return Ok(object.clone());
+        }
         Self::get_cached(plugin, cv.id())?.ok_or_else(|| {
             LabeledError::new(format!("stale {} handle", Self::get_type_static().name()))
                 .with_label("this value is no longer in the plugin cache", span)
@@ -101,6 +108,18 @@ pub trait NuDataFusionCustomValue: CustomValue {
     type ObjectType: CustomValueSupport<CV = Self>;
 
     fn id(&self) -> &Uuid;
+
+    /// The wrapped object, if this custom value was created in this process.
+    /// It is never serialized, so values received from Nushell return `None`.
+    fn object(&self) -> Option<&Self::ObjectType>;
+
+    /// Compare against another value. Only equality is meaningful:
+    /// returns `Some(Equal)` when equal, `None` otherwise.
+    fn custom_value_partial_cmp(
+        &self,
+        plugin: &DfPlugin,
+        other: Value,
+    ) -> Result<Option<Ordering>, LabeledError>;
 
     fn custom_value_to_base_value(
         &self,
@@ -147,6 +166,17 @@ impl CustomValueType {
         match self {
             Self::DataFrame(cv) => cv.custom_value_to_base_value(plugin, span),
             Self::Expression(cv) => cv.custom_value_to_base_value(plugin, span),
+        }
+    }
+
+    pub fn custom_value_partial_cmp(
+        &self,
+        plugin: &DfPlugin,
+        other: Value,
+    ) -> Result<Option<Ordering>, LabeledError> {
+        match self {
+            Self::DataFrame(cv) => cv.custom_value_partial_cmp(plugin, other),
+            Self::Expression(cv) => cv.custom_value_partial_cmp(plugin, other),
         }
     }
 }

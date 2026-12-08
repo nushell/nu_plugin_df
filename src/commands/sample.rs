@@ -2,7 +2,7 @@ use datafusion::arrow::array::RecordBatch;
 use datafusion::arrow::compute::concat_batches;
 use futures::StreamExt;
 use nu_plugin::{EngineInterface, EvaluatedCall, PluginCommand};
-use nu_protocol::{Example, LabeledError, PipelineData, Signature, SyntaxShape, Type};
+use nu_protocol::{Example, LabeledError, PipelineData, Signature, SyntaxShape, Type, Value};
 use rand::{RngExt, seq::SliceRandom};
 
 use crate::commands::category;
@@ -45,7 +45,7 @@ impl PluginCommand for Sample {
         vec![Example {
             example: "[[a]; [1] [2] [3] [4]] | df sample --n 2 | df count",
             description: "Sample two rows",
-            result: None,
+            result: Some(Value::test_int(2)),
         }]
     }
 
@@ -102,4 +102,15 @@ async fn sample_stream(
     let concatenated = concat_batches(&schema, &batches)
         .map_err(|e| datafusion::error::DataFusionError::ArrowError(Box::new(e), None))?;
     Ok(vec![concatenated])
+}
+
+#[cfg(test)]
+mod test {
+    use super::*;
+    use crate::test::test_df_plugin_command;
+
+    #[test]
+    fn test_examples() -> Result<(), nu_protocol::ShellError> {
+        test_df_plugin_command(&Sample)
+    }
 }

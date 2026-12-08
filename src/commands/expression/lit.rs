@@ -2,7 +2,7 @@ use datafusion::prelude::lit;
 use datafusion::scalar::ScalarValue;
 use nu_plugin::{EngineInterface, EvaluatedCall, PluginCommand};
 use nu_protocol::{
-    Example, LabeledError, PipelineData, ShellError, Signature, SyntaxShape, Type, Value,
+    Example, LabeledError, PipelineData, ShellError, Signature, Span, SyntaxShape, Type, Value,
 };
 
 use crate::commands::category;
@@ -10,7 +10,7 @@ use crate::commands::expression::expr_output;
 use crate::convert::datetime_to_nanos;
 use crate::error::shell;
 use crate::plugin::DfPlugin;
-use crate::values::NuDataFusionType;
+use crate::values::{CustomValueSupport, NuDataFusionType, NuExpression};
 
 pub struct ExprLit;
 
@@ -41,12 +41,12 @@ impl PluginCommand for ExprLit {
             Example {
                 example: "df expr lit 5",
                 description: "An integer literal",
-                result: None,
+                result: Some(NuExpression::new(lit(5i64)).into_value(Span::test_data())),
             },
             Example {
                 example: "df expr lit 'hello'",
                 description: "A string literal",
-                result: None,
+                result: Some(NuExpression::new(lit("hello")).into_value(Span::test_data())),
             },
         ]
     }
@@ -97,6 +97,12 @@ mod tests {
     use nu_protocol::Span;
 
     use super::*;
+    use crate::test::test_df_plugin_command;
+
+    #[test]
+    fn test_examples() -> Result<(), nu_protocol::ShellError> {
+        test_df_plugin_command(&ExprLit)
+    }
 
     fn s() -> Span {
         Span::test_data()
