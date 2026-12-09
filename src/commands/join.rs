@@ -5,7 +5,7 @@ use nu_plugin::{EngineInterface, EvaluatedCall, PluginCommand};
 use nu_protocol::{Example, LabeledError, PipelineData, Signature, SyntaxShape, Type, Value};
 
 use crate::commands::category;
-use crate::error::{from_datafusion, shell};
+use crate::error::from_datafusion;
 use crate::input::resolve_df;
 use crate::plugin::DfPlugin;
 use crate::values::{CustomValueSupport, NuDataFrame, NuDataFusionType};
@@ -97,12 +97,8 @@ impl PluginCommand for Join {
             Value::Custom { .. } => NuDataFrame::try_from_value(plugin, &right_val)?.into_df(),
             Value::String { val, .. } => plugin.block_on(plugin.ctx.table(val.as_str()), span)?,
             _ => {
-                return Err(shell(
-                    span,
-                    "invalid right side",
-                    "expected a dataframe handle or catalog table name",
-                )
-                .into());
+                return Err(LabeledError::new("invalid right side")
+                    .with_label("expected a dataframe handle or catalog table name", span));
             }
         };
         let join_type = parse_join_type(call.get_flag::<String>("type")?.as_deref(), span)?;
@@ -209,10 +205,7 @@ fn join_dataframes(
     joined.select(projection)
 }
 
-fn parse_join_type(
-    name: Option<&str>,
-    span: nu_protocol::Span,
-) -> Result<JoinType, nu_protocol::ShellError> {
+fn parse_join_type(name: Option<&str>, span: nu_protocol::Span) -> Result<JoinType, LabeledError> {
     Ok(
         match name.unwrap_or("inner").to_ascii_lowercase().as_str() {
             "inner" => JoinType::Inner,
@@ -222,10 +215,9 @@ fn parse_join_type(
             "semi" | "leftsemi" | "left_semi" => JoinType::LeftSemi,
             "anti" | "leftanti" | "left_anti" => JoinType::LeftAnti,
             other => {
-                return Err(shell(
-                    span,
-                    "unknown join type",
+                return Err(LabeledError::new("unknown join type").with_label(
                     format!("'{other}' is not inner/left/right/full/semi/anti"),
+                    span,
                 ));
             }
         },
@@ -235,23 +227,19 @@ fn parse_join_type(
 fn join_keys(
     call: &EvaluatedCall,
     span: nu_protocol::Span,
-) -> Result<(Vec<String>, Vec<String>), nu_protocol::ShellError> {
+) -> Result<(Vec<String>, Vec<String>), LabeledError> {
     let on: Option<Vec<String>> = call.get_flag("on")?;
     let left_on: Option<Vec<String>> = call.get_flag("left-on")?;
     let right_on: Option<Vec<String>> = call.get_flag("right-on")?;
     match (on, left_on, right_on) {
         (Some(on), None, None) => Ok((on.clone(), on)),
         (None, Some(l), Some(r)) if l.len() == r.len() => Ok((l, r)),
-        (None, Some(_), Some(_)) => Err(shell(
-            span,
-            "join key mismatch",
+        (None, Some(_), Some(_)) => Err(LabeledError::new("join key mismatch").with_label(
             "--left-on and --right-on must have the same number of columns",
-        )),
-        _ => Err(shell(
             span,
-            "missing join keys",
-            "pass --on [col ...] or both --left-on and --right-on",
         )),
+        _ => Err(LabeledError::new("missing join keys")
+            .with_label("pass --on [col ...] or both --left-on and --right-on", span)),
     }
 }
 

@@ -3,7 +3,7 @@ use nu_plugin::{EngineInterface, EvaluatedCall, PluginCommand};
 use nu_protocol::{Example, LabeledError, PipelineData, Signature, SyntaxShape, Type, Value};
 
 use crate::commands::category;
-use crate::error::{from_datafusion, shell};
+use crate::error::from_datafusion;
 use crate::input::resolve_df;
 use crate::plugin::DfPlugin;
 use crate::values::{CustomValueSupport, NuDataFrame, NuDataFusionType};
@@ -65,7 +65,8 @@ impl PluginCommand for Rename {
                 .map_err(|e| from_datafusion(e, span))?;
         }
         if rec.is_empty() {
-            return Err(shell(span, "empty mapping", "pass at least one old: new pair").into());
+            return Err(LabeledError::new("empty mapping")
+                .with_label("pass at least one old: new pair", span));
         }
         Ok(PipelineData::value(
             NuDataFrame::new(df).cache_and_to_value(plugin, engine, span)?,

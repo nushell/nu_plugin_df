@@ -10,33 +10,33 @@ use datafusion::logical_expr::{BinaryExpr, Expr, Operator as DfOperator};
 use datafusion::prelude::lit;
 use datafusion::scalar::ScalarValue;
 use nu_protocol::ast::{Boolean, Comparison, Math, Operator};
-use nu_protocol::{ShellError, Span, Spanned, Value};
+use nu_protocol::{LabeledError, Span, Spanned, Value};
 
 use crate::convert::datetime_to_nanos;
-use crate::error::shell;
 use crate::plugin::DfPlugin;
 use crate::values::{CustomValueSupport, NuExpression};
 
 /// A command argument as an expression: an expression value is used as is,
 /// a string is an (unqualified) column name.
-pub fn expr_from_value(plugin: &DfPlugin, value: &Value) -> Result<Expr, ShellError> {
+pub fn expr_from_value(plugin: &DfPlugin, value: &Value) -> Result<Expr, LabeledError> {
     match value {
         Value::Custom { .. } => Ok(NuExpression::try_from_value(plugin, value)?.into_expr()),
         Value::String { val, .. } => Ok(Expr::Column(Column::new_unqualified(val.clone()))),
-        other => Err(shell(
-            other.span(),
-            "expected an expression or column name",
-            format!(
-                "got {}; build one with `df expr col`, `df expr lit` or `df expr sql`",
-                other.get_type()
+        other => Err(
+            LabeledError::new("expected an expression or column name").with_label(
+                format!(
+                    "got {}; build one with `df expr col`, `df expr lit` or `df expr sql`",
+                    other.get_type()
+                ),
+                other.span(),
             ),
-        )),
+        ),
     }
 }
 
 /// Like [`expr_from_value`] for rest/list arguments. Lists are flattened, so
 /// `df select a b` and `df select [a b]` are the same.
-pub fn exprs_from_values(plugin: &DfPlugin, values: Vec<Value>) -> Result<Vec<Expr>, ShellError> {
+pub fn exprs_from_values(plugin: &DfPlugin, values: Vec<Value>) -> Result<Vec<Expr>, LabeledError> {
     let mut out = Vec::with_capacity(values.len());
     for value in values {
         match value {
@@ -49,7 +49,7 @@ pub fn exprs_from_values(plugin: &DfPlugin, values: Vec<Value>) -> Result<Vec<Ex
 
 /// An operator operand: an expression value is used as is, anything else
 /// becomes a literal.
-pub fn operand_to_expr(plugin: &DfPlugin, value: &Value) -> Result<Expr, ShellError> {
+pub fn operand_to_expr(plugin: &DfPlugin, value: &Value) -> Result<Expr, LabeledError> {
     match value {
         Value::Custom { .. } => Ok(NuExpression::try_from_value(plugin, value)?.into_expr()),
         other => Ok(lit(value_to_scalar(other)?)),
@@ -62,8 +62,8 @@ pub fn apply_operator(
     left: Expr,
     operator: Spanned<Operator>,
     right: &Value,
-) -> Result<Expr, ShellError> {
-    let binary = |op: DfOperator| -> Result<Expr, ShellError> {
+) -> Result<Expr, LabeledError> {
+    let binary = |op: DfOperator| -> Result<Expr, LabeledError> {
         let right = operand_to_expr(plugin, right)?;
         Ok(Expr::BinaryExpr(BinaryExpr::new(
             Box::new(left.clone()),
@@ -93,16 +93,15 @@ pub fn apply_operator(
     }
 }
 
-fn unsupported_operator(op: Operator, span: Span) -> ShellError {
-    shell(
-        span,
-        "unsupported operator",
+fn unsupported_operator(op: Operator, span: Span) -> LabeledError {
+    LabeledError::new("unsupported operator").with_label(
         format!("`{op}` is not supported for DataFusion expressions"),
+        span,
     )
 }
 
 /// Convert a Nushell value to a DataFusion scalar.
-pub fn value_to_scalar(value: &Value) -> Result<ScalarValue, ShellError> {
+pub fn value_to_scalar(value: &Value) -> Result<ScalarValue, LabeledError> {
     Ok(match value {
         Value::Int { val, .. } => ScalarValue::Int64(Some(*val)),
         Value::Float { val, .. } => ScalarValue::Float64(Some(*val)),
@@ -116,10 +115,9 @@ pub fn value_to_scalar(value: &Value) -> Result<ScalarValue, ShellError> {
         }
         Value::Binary { val, .. } => ScalarValue::Binary(Some(val.to_vec())),
         other => {
-            return Err(shell(
-                other.span(),
-                "unsupported literal",
+            return Err(LabeledError::new("unsupported literal").with_label(
                 format!("{} cannot be a literal", other.get_type()),
+                other.span(),
             ));
         }
     })

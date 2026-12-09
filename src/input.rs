@@ -1,8 +1,7 @@
 use datafusion::prelude::DataFrame;
-use nu_protocol::{PipelineData, ShellError, Span, Value};
+use nu_protocol::{LabeledError, PipelineData, Span, Value};
 
 use crate::convert::values_to_dataframe;
-use crate::error::shell;
 use crate::plugin::DfPlugin;
 use crate::values::{CustomValueSupport, NuDataFrame, NuExpression};
 
@@ -13,14 +12,11 @@ pub fn resolve_df(
     plugin: &DfPlugin,
     input: PipelineData,
     span: Span,
-) -> Result<DataFrame, ShellError> {
+) -> Result<DataFrame, LabeledError> {
     match input {
         PipelineData::Value(value, _) => resolve_value(plugin, value, span),
-        PipelineData::Empty => Err(shell(
-            span,
-            "pipeline empty",
-            "expected a dataframe, table, record, or list",
-        )),
+        PipelineData::Empty => Err(LabeledError::new("pipeline empty")
+            .with_label("expected a dataframe, table, record, or list", span)),
         other => {
             let value = other.into_value(span)?;
             resolve_value(plugin, value, span)
@@ -28,7 +24,11 @@ pub fn resolve_df(
     }
 }
 
-pub fn resolve_value(plugin: &DfPlugin, value: Value, span: Span) -> Result<DataFrame, ShellError> {
+pub fn resolve_value(
+    plugin: &DfPlugin,
+    value: Value,
+    span: Span,
+) -> Result<DataFrame, LabeledError> {
     match &value {
         Value::Custom { .. } => Ok(NuDataFrame::try_from_value(plugin, &value)?.into_df()),
         _ => values_to_dataframe(&plugin.ctx, value, span),
@@ -40,13 +40,15 @@ pub fn resolve_expr(
     plugin: &DfPlugin,
     input: PipelineData,
     span: Span,
-) -> Result<NuExpression, ShellError> {
+) -> Result<NuExpression, LabeledError> {
     let value = match input {
         PipelineData::Empty => {
-            return Err(shell(span, "pipeline empty", "expected an expression"));
+            return Err(
+                LabeledError::new("pipeline empty").with_label("expected an expression", span)
+            );
         }
         PipelineData::Value(value, _) => value,
         other => other.into_value(span)?,
     };
-    Ok(NuExpression::try_from_value(plugin, &value)?)
+    NuExpression::try_from_value(plugin, &value)
 }

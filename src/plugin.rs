@@ -60,7 +60,7 @@ impl DfPlugin {
         &self,
         fut: impl Future<Output = Result<T, datafusion::error::DataFusionError>>,
         span: Span,
-    ) -> Result<T, ShellError> {
+    ) -> Result<T, LabeledError> {
         self.runtime
             .block_on(fut)
             .map_err(|e| from_datafusion(e, span))

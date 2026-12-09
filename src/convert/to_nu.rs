@@ -9,9 +9,9 @@ use datafusion::arrow::array::{
 };
 use datafusion::arrow::datatypes::{DataType, TimeUnit};
 use datafusion::prelude::DataFrame;
-use nu_protocol::{Record, ShellError, Span, Value};
+use nu_protocol::{LabeledError, Record, Span, Value};
 
-use crate::error::{from_datafusion, shell};
+use crate::error::from_datafusion;
 use crate::plugin::DfPlugin;
 
 pub fn collect_to_nu(
@@ -19,7 +19,7 @@ pub fn collect_to_nu(
     df: DataFrame,
     span: Span,
     max_rows: Option<usize>,
-) -> Result<(Value, bool), ShellError> {
+) -> Result<(Value, bool), LabeledError> {
     let limited = if let Some(n) = max_rows {
         df.limit(0, Some(n + 1))
             .map_err(|e| from_datafusion(e, span))?
@@ -43,7 +43,7 @@ pub fn collect_to_nu(
 }
 
 #[cfg(test)]
-pub(crate) fn batches_to_nu(batches: &[RecordBatch], span: Span) -> Result<Value, ShellError> {
+pub(crate) fn batches_to_nu(batches: &[RecordBatch], span: Span) -> Result<Value, LabeledError> {
     let rows = batches_to_records(batches, span)?;
     Ok(Value::list(
         rows.into_iter()
@@ -53,7 +53,7 @@ pub(crate) fn batches_to_nu(batches: &[RecordBatch], span: Span) -> Result<Value
     ))
 }
 
-fn batches_to_records(batches: &[RecordBatch], span: Span) -> Result<Vec<Record>, ShellError> {
+fn batches_to_records(batches: &[RecordBatch], span: Span) -> Result<Vec<Record>, LabeledError> {
     let mut rows = Vec::new();
     for batch in batches {
         for row in 0..batch.num_rows() {
@@ -68,7 +68,7 @@ fn batches_to_records(batches: &[RecordBatch], span: Span) -> Result<Vec<Record>
     Ok(rows)
 }
 
-fn array_value_at(array: &dyn Array, row: usize, span: Span) -> Result<Value, ShellError> {
+fn array_value_at(array: &dyn Array, row: usize, span: Span) -> Result<Value, LabeledError> {
     if array.is_null(row) {
         return Ok(Value::nothing(span));
     }
@@ -157,10 +157,9 @@ fn array_value_at(array: &dyn Array, row: usize, span: Span) -> Result<Value, Sh
                 .expect("u64")
                 .value(row);
             i64::try_from(v).map(|n| Value::int(n, span)).map_err(|_| {
-                shell(
-                    span,
-                    "integer overflow",
+                LabeledError::new("integer overflow").with_label(
                     format!("uint64 value {v} does not fit in a Nushell int"),
+                    span,
                 )
             })
         }
@@ -318,11 +317,13 @@ fn list_to_value<O: OffsetSizeTrait>(
     array: &dyn Array,
     row: usize,
     span: Span,
-) -> Result<Value, ShellError> {
+) -> Result<Value, LabeledError> {
     let arr = array
         .as_any()
         .downcast_ref::<GenericListArray<O>>()
-        .ok_or_else(|| shell(span, "list downcast failed", "internal arrow error"))?;
+        .ok_or_else(|| {
+            LabeledError::new("list downcast failed").with_label("internal arrow error", span)
+        })?;
     let values = arr.value(row);
     let mut out = Vec::with_capacity(values.len());
     for i in 0..values.len() {

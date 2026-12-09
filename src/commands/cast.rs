@@ -5,7 +5,7 @@ use nu_protocol::{Example, LabeledError, PipelineData, Signature, SyntaxShape, T
 
 use crate::commands::category;
 use crate::convert::parse_arrow_type;
-use crate::error::{from_datafusion, shell};
+use crate::error::from_datafusion;
 use crate::input::resolve_df;
 use crate::plugin::DfPlugin;
 use crate::values::{CustomValueSupport, NuDataFrame, NuDataFusionType};
@@ -61,10 +61,9 @@ impl PluginCommand for Cast {
         let column: String = call.req(0)?;
         let type_name: String = call.req(1)?;
         let dt = parse_arrow_type(&type_name).ok_or_else(|| {
-            shell(
-                span,
-                "unknown type",
+            LabeledError::new("unknown type").with_label(
                 format!("'{type_name}' is not a supported Arrow type name"),
+                span,
             )
         })?;
         let df = resolve_df(plugin, input, span)?;

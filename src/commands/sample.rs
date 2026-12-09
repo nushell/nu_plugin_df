@@ -7,7 +7,6 @@ use rand::{RngExt, seq::SliceRandom};
 
 use crate::commands::category;
 use crate::convert::dataframe_from_batches;
-use crate::error::shell;
 use crate::input::resolve_df;
 use crate::plugin::DfPlugin;
 use crate::values::{CustomValueSupport, NuDataFrame, NuDataFusionType};
@@ -59,7 +58,9 @@ impl PluginCommand for Sample {
         let span = call.head;
         let n: usize = call.get_flag::<i64>("n")?.unwrap_or(10).max(0) as usize;
         if n == 0 {
-            return Err(shell(span, "invalid sample size", "--n must be > 0").into());
+            return Err(
+                LabeledError::new("invalid sample size").with_label("--n must be > 0", span)
+            );
         }
         let df = resolve_df(plugin, input, span)?;
         let sampled = plugin.block_on(sample_stream(df, n), span)?;

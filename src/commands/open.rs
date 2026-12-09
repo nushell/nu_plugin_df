@@ -13,7 +13,6 @@ use nu_plugin::{EngineInterface, EvaluatedCall, PluginCommand};
 use nu_protocol::{Example, LabeledError, PipelineData, Signature, Spanned, SyntaxShape, Type};
 
 use crate::commands::category;
-use crate::error::shell;
 use crate::plugin::DfPlugin;
 use crate::session::register_table;
 use crate::values::{CustomValueSupport, NuDataFrame, NuDataFusionType};
@@ -129,17 +128,14 @@ fn file_kind(
     override_ty: Option<&str>,
     span: nu_protocol::Span,
     path_span: nu_protocol::Span,
-) -> Result<FileKind, nu_protocol::ShellError> {
+) -> Result<FileKind, LabeledError> {
     const TYPES: &str = "parquet|csv|tsv|ndjson|json|arrow";
     if let Some(t) = override_ty {
         return parse_kind(t, span);
     }
     if path.is_dir() {
-        return Err(shell(
-            path_span,
-            "cannot infer file type of a directory",
-            format!("pass --type {TYPES}"),
-        ));
+        return Err(LabeledError::new("cannot infer file type of a directory")
+            .with_label(format!("pass --type {TYPES}"), path_span));
     }
     let Some(ext) = path.extension().and_then(|e| e.to_str()) else {
         // Only the last component: parent directories (e.g. the working
@@ -153,7 +149,7 @@ fn file_kind(
         } else {
             "cannot infer file type of a path without a file extension"
         };
-        return Err(shell(path_span, error, format!("pass --type {TYPES}")));
+        return Err(LabeledError::new(error).with_label(format!("pass --type {TYPES}"), path_span));
     };
     match ext.to_ascii_lowercase().as_str() {
         "parquet" | "pq" => Ok(FileKind::Parquet),
@@ -162,15 +158,14 @@ fn file_kind(
         "jsonl" | "ndjson" => Ok(FileKind::Ndjson),
         "json" => Ok(FileKind::Json),
         "arrow" | "ipc" | "feather" => Ok(FileKind::Arrow),
-        other => Err(shell(
-            path_span,
-            format!("unknown file extension '.{other}'"),
-            format!("pass --type {TYPES}"),
-        )),
+        other => Err(
+            LabeledError::new(format!("unknown file extension '.{other}'"))
+                .with_label(format!("pass --type {TYPES}"), path_span),
+        ),
     }
 }
 
-fn parse_kind(t: &str, span: nu_protocol::Span) -> Result<FileKind, nu_protocol::ShellError> {
+fn parse_kind(t: &str, span: nu_protocol::Span) -> Result<FileKind, LabeledError> {
     match t.to_ascii_lowercase().as_str() {
         "parquet" | "pq" => Ok(FileKind::Parquet),
         "csv" => Ok(FileKind::Csv),
@@ -178,10 +173,9 @@ fn parse_kind(t: &str, span: nu_protocol::Span) -> Result<FileKind, nu_protocol:
         "ndjson" | "jsonl" => Ok(FileKind::Ndjson),
         "json" => Ok(FileKind::Json),
         "arrow" | "ipc" | "feather" => Ok(FileKind::Arrow),
-        other => Err(shell(
-            span,
-            "unknown file type",
+        other => Err(LabeledError::new("unknown file type").with_label(
             format!("'{other}' is not parquet/csv/tsv/ndjson/json/arrow"),
+            span,
         )),
     }
 }
@@ -193,7 +187,7 @@ fn scan(
     kind: FileKind,
     call: &EvaluatedCall,
     span: nu_protocol::Span,
-) -> Result<DataFrame, nu_protocol::ShellError> {
+) -> Result<DataFrame, LabeledError> {
     let ext = listing_extension(&url, path, kind);
     let ext = ext.as_str();
     match kind {
@@ -209,11 +203,8 @@ fn scan(
             if let Some(d) = call.get_flag::<String>("delimiter")? {
                 let b = d.as_bytes();
                 if b.len() != 1 {
-                    return Err(shell(
-                        span,
-                        "invalid delimiter",
-                        "delimiter must be a single character",
-                    ));
+                    return Err(LabeledError::new("invalid delimiter")
+                        .with_label("delimiter must be a single character", span));
                 }
                 opts = opts.delimiter(b[0]);
             }
@@ -292,8 +283,8 @@ fn table_url(
     typed: &Path,
     cwd: &Path,
     span: nu_protocol::Span,
-) -> Result<ListingTableUrl, nu_protocol::ShellError> {
-    let invalid = |msg: String| shell(span, "invalid path", msg);
+) -> Result<ListingTableUrl, LabeledError> {
+    let invalid = |msg: String| LabeledError::new("invalid path").with_label(msg, span);
     let components: Vec<_> = typed.components().collect();
     let glob_start = components.iter().position(|c| {
         c.as_os_str()

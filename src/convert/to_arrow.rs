@@ -9,10 +9,9 @@ use datafusion::arrow::datatypes::{DataType, Field, Fields, Schema, TimeUnit};
 use datafusion::arrow::record_batch::RecordBatch;
 use datafusion::prelude::{DataFrame, SessionContext};
 use indexmap::IndexMap;
-use nu_protocol::{Record, ShellError, Span, Value};
+use nu_protocol::{LabeledError, Record, Span, Value};
 
 use crate::convert::dataframe_from_batches;
-use crate::error::shell;
 
 enum ColKind {
     Int,
@@ -29,20 +28,17 @@ pub fn values_to_dataframe(
     ctx: &SessionContext,
     input: Value,
     span: Span,
-) -> Result<DataFrame, ShellError> {
+) -> Result<DataFrame, LabeledError> {
     let records = records_from_value(input, span)?;
     if records.is_empty() {
-        return Err(shell(
-            span,
-            "empty input",
-            "need at least one row to create a dataframe",
-        ));
+        return Err(LabeledError::new("empty input")
+            .with_label("need at least one row to create a dataframe", span));
     }
     let batch = records_to_batch(&records, span)?;
     dataframe_from_batches(ctx, vec![batch], span)
 }
 
-fn records_from_value(input: Value, span: Span) -> Result<Vec<Record>, ShellError> {
+fn records_from_value(input: Value, span: Span) -> Result<Vec<Record>, LabeledError> {
     match input {
         Value::List { vals, .. } => {
             let vals = vals.into_owned();
@@ -52,8 +48,9 @@ fn records_from_value(input: Value, span: Span) -> Result<Vec<Record>, ShellErro
             if vals.iter().all(|v| matches!(v, Value::Record { .. })) {
                 vals.into_iter()
                     .map(|v| {
-                        v.into_record()
-                            .map_err(|e| shell(span, "invalid table row", e.to_string()))
+                        v.into_record().map_err(|e| {
+                            LabeledError::new("invalid table row").with_label(e.to_string(), span)
+                        })
                     })
                     .collect()
             } else if vals
@@ -69,10 +66,9 @@ fn records_from_value(input: Value, span: Span) -> Result<Vec<Record>, ShellErro
                     })
                     .collect())
             } else {
-                Err(shell(
-                    span,
-                    "unsupported list",
+                Err(LabeledError::new("unsupported list").with_label(
                     "expected a table (list of records) or a list of scalars",
+                    span,
                 ))
             }
         }
@@ -84,13 +80,12 @@ fn records_from_value(input: Value, span: Span) -> Result<Vec<Record>, ShellErro
                 Ok(vec![rec])
             }
         }
-        other => Err(shell(
-            span,
-            "cannot convert to dataframe",
+        other => Err(LabeledError::new("cannot convert to dataframe").with_label(
             format!(
                 "expected table, record, or list; found {}",
                 other.get_type()
             ),
+            span,
         )),
     }
 }
@@ -99,22 +94,22 @@ fn is_columnar_record(rec: &Record) -> bool {
     !rec.is_empty() && rec.iter().all(|(_, v)| matches!(v, Value::List { .. }))
 }
 
-fn columnar_record_to_rows(rec: &Record, span: Span) -> Result<Vec<Record>, ShellError> {
+fn columnar_record_to_rows(rec: &Record, span: Span) -> Result<Vec<Record>, LabeledError> {
     let mut lists: Vec<(String, Vec<Value>)> = Vec::new();
     for (k, v) in rec.iter() {
         match v {
             Value::List { vals, .. } => lists.push((k.clone(), vals.as_ref().to_vec())),
             _ => {
-                return Err(shell(span, "columnar record", "all fields must be lists"));
+                return Err(LabeledError::new("columnar record")
+                    .with_label("all fields must be lists", span));
             }
         }
     }
     let len = lists.first().map(|(_, v)| v.len()).unwrap_or(0);
     if lists.iter().any(|(_, v)| v.len() != len) {
-        return Err(shell(
-            span,
-            "ragged columns",
+        return Err(LabeledError::new("ragged columns").with_label(
             "all lists in a columnar record must have the same length",
+            span,
         ));
     }
     let mut rows = Vec::with_capacity(len);
@@ -128,7 +123,7 @@ fn columnar_record_to_rows(rec: &Record, span: Span) -> Result<Vec<Record>, Shel
     Ok(rows)
 }
 
-fn records_to_batch(records: &[Record], span: Span) -> Result<RecordBatch, ShellError> {
+fn records_to_batch(records: &[Record], span: Span) -> Result<RecordBatch, LabeledError> {
     let mut columns: IndexMap<String, Vec<Value>> = IndexMap::new();
     for rec in records {
         for (k, _) in rec.iter() {
@@ -154,11 +149,12 @@ fn records_to_batch(records: &[Record], span: Span) -> Result<RecordBatch, Shell
         arrays.push(array);
     }
     let schema = Arc::new(Schema::new(fields));
-    RecordBatch::try_new(schema, arrays)
-        .map_err(|e| shell(span, "failed to build record batch", e.to_string()))
+    RecordBatch::try_new(schema, arrays).map_err(|e| {
+        LabeledError::new("failed to build record batch").with_label(e.to_string(), span)
+    })
 }
 
-fn infer_kind(values: &[Value], name: &str, span: Span) -> Result<ColKind, ShellError> {
+fn infer_kind(values: &[Value], name: &str, span: Span) -> Result<ColKind, LabeledError> {
     let mut kind: Option<ColKind> = None;
     for v in values {
         if matches!(v, Value::Nothing { .. }) {
@@ -171,14 +167,13 @@ fn infer_kind(values: &[Value], name: &str, span: Span) -> Result<ColKind, Shell
                 kind = Some(widen(prev, &next));
             }
             Some(prev) => {
-                return Err(shell(
-                    span,
-                    "mixed column types",
+                return Err(LabeledError::new("mixed column types").with_label(
                     format!(
                         "column '{name}' has mixed types {} and {}",
                         kind_label(prev),
                         kind_label(&next)
                     ),
+                    span,
                 ));
             }
         }
@@ -186,7 +181,7 @@ fn infer_kind(values: &[Value], name: &str, span: Span) -> Result<ColKind, Shell
     Ok(kind.unwrap_or(ColKind::String))
 }
 
-fn kind_of_value(v: &Value, name: &str, span: Span) -> Result<ColKind, ShellError> {
+fn kind_of_value(v: &Value, name: &str, span: Span) -> Result<ColKind, LabeledError> {
     match v {
         Value::Int { .. } | Value::Filesize { .. } => Ok(ColKind::Int),
         Value::Float { .. } => Ok(ColKind::Float),
@@ -206,13 +201,12 @@ fn kind_of_value(v: &Value, name: &str, span: Span) -> Result<ColKind, ShellErro
             Ok(ColKind::Struct(fields))
         }
         Value::Nothing { .. } => Ok(ColKind::String),
-        other => Err(shell(
-            span,
-            "unsupported cell type",
+        other => Err(LabeledError::new("unsupported cell type").with_label(
             format!(
                 "column '{name}' contains {} which cannot be stored in a dataframe",
                 other.get_type()
             ),
+            span,
         )),
     }
 }
@@ -306,7 +300,7 @@ fn kind_to_dtype(kind: &ColKind) -> DataType {
     }
 }
 
-fn build_array(kind: &ColKind, values: &[Value], span: Span) -> Result<ArrayRef, ShellError> {
+fn build_array(kind: &ColKind, values: &[Value], span: Span) -> Result<ArrayRef, LabeledError> {
     match kind {
         ColKind::Int => {
             let mut b = Int64Builder::with_capacity(values.len());
@@ -316,7 +310,8 @@ fn build_array(kind: &ColKind, values: &[Value], span: Span) -> Result<ArrayRef,
                     Value::Int { val, .. } => b.append_value(*val),
                     Value::Filesize { val, .. } => b.append_value(val.get()),
                     _ => {
-                        return Err(shell(span, "type mismatch", "expected int in int column"));
+                        return Err(LabeledError::new("type mismatch")
+                            .with_label("expected int in int column", span));
                     }
                 }
             }
@@ -330,11 +325,8 @@ fn build_array(kind: &ColKind, values: &[Value], span: Span) -> Result<ArrayRef,
                     Value::Float { val, .. } => b.append_value(*val),
                     Value::Int { val, .. } => b.append_value(*val as f64),
                     _ => {
-                        return Err(shell(
-                            span,
-                            "type mismatch",
-                            "expected float in float column",
-                        ));
+                        return Err(LabeledError::new("type mismatch")
+                            .with_label("expected float in float column", span));
                     }
                 }
             }
@@ -347,7 +339,8 @@ fn build_array(kind: &ColKind, values: &[Value], span: Span) -> Result<ArrayRef,
                     Value::Nothing { .. } => b.append_null(),
                     Value::Bool { val, .. } => b.append_value(*val),
                     _ => {
-                        return Err(shell(span, "type mismatch", "expected bool in bool column"));
+                        return Err(LabeledError::new("type mismatch")
+                            .with_label("expected bool in bool column", span));
                     }
                 }
             }
@@ -371,11 +364,8 @@ fn build_array(kind: &ColKind, values: &[Value], span: Span) -> Result<ArrayRef,
                     Value::Nothing { .. } => b.append_null(),
                     Value::Binary { val, .. } => b.append_value(val),
                     _ => {
-                        return Err(shell(
-                            span,
-                            "type mismatch",
-                            "expected binary in binary column",
-                        ));
+                        return Err(LabeledError::new("type mismatch")
+                            .with_label("expected binary in binary column", span));
                     }
                 }
             }
@@ -389,7 +379,8 @@ fn build_array(kind: &ColKind, values: &[Value], span: Span) -> Result<ArrayRef,
                     Value::Date { val, .. } => b.append_value(datetime_to_nanos(val)),
                     Value::Duration { val, .. } => b.append_value(*val),
                     _ => {
-                        return Err(shell(span, "type mismatch", "expected date in date column"));
+                        return Err(LabeledError::new("type mismatch")
+                            .with_label("expected date in date column", span));
                     }
                 }
             }
@@ -400,7 +391,11 @@ fn build_array(kind: &ColKind, values: &[Value], span: Span) -> Result<ArrayRef,
     }
 }
 
-fn build_list_array(inner: &ColKind, values: &[Value], span: Span) -> Result<ArrayRef, ShellError> {
+fn build_list_array(
+    inner: &ColKind,
+    values: &[Value],
+    span: Span,
+) -> Result<ArrayRef, LabeledError> {
     let mut offsets: Vec<i32> = vec![0];
     let mut flat: Vec<Value> = Vec::new();
     let mut validity = Vec::new();
@@ -416,7 +411,8 @@ fn build_list_array(inner: &ColKind, values: &[Value], span: Span) -> Result<Arr
                 offsets.push(flat.len() as i32);
             }
             _ => {
-                return Err(shell(span, "type mismatch", "expected list in list column"));
+                return Err(LabeledError::new("type mismatch")
+                    .with_label("expected list in list column", span));
             }
         }
     }
@@ -434,7 +430,7 @@ fn build_list_array(inner: &ColKind, values: &[Value], span: Span) -> Result<Arr
         inner_array,
         Some(nulls),
     )
-    .map_err(|e| shell(span, "failed to build list array", e.to_string()))?;
+    .map_err(|e| LabeledError::new("failed to build list array").with_label(e.to_string(), span))?;
     Ok(Arc::new(list))
 }
 
@@ -442,7 +438,7 @@ fn build_struct_array(
     fields: &[(String, ColKind)],
     values: &[Value],
     span: Span,
-) -> Result<ArrayRef, ShellError> {
+) -> Result<ArrayRef, LabeledError> {
     let mut child_vals: Vec<Vec<Value>> = fields
         .iter()
         .map(|_| Vec::with_capacity(values.len()))
@@ -467,11 +463,8 @@ fn build_struct_array(
                 }
             }
             _ => {
-                return Err(shell(
-                    span,
-                    "type mismatch",
-                    "expected record in struct column",
-                ));
+                return Err(LabeledError::new("type mismatch")
+                    .with_label("expected record in struct column", span));
             }
         }
     }
@@ -482,8 +475,10 @@ fn build_struct_array(
         arrays.push(build_array(kind, &child_vals[i], span)?);
     }
     let nulls = datafusion::arrow::buffer::NullBuffer::from(validity);
-    let struct_arr = StructArray::try_new(arrow_fields.into(), arrays, Some(nulls))
-        .map_err(|e| shell(span, "failed to build struct array", e.to_string()))?;
+    let struct_arr =
+        StructArray::try_new(arrow_fields.into(), arrays, Some(nulls)).map_err(|e| {
+            LabeledError::new("failed to build struct array").with_label(e.to_string(), span)
+        })?;
     Ok(Arc::new(struct_arr))
 }
 

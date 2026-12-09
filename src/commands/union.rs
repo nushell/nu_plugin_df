@@ -3,7 +3,7 @@ use nu_plugin::{EngineInterface, EvaluatedCall, PluginCommand};
 use nu_protocol::{Example, LabeledError, PipelineData, Signature, SyntaxShape, Type, Value};
 
 use crate::commands::category;
-use crate::error::{from_datafusion, shell};
+use crate::error::from_datafusion;
 use crate::input::resolve_df;
 use crate::plugin::DfPlugin;
 use crate::values::{CustomValueSupport, NuDataFrame, NuDataFusionType};
@@ -62,12 +62,8 @@ impl PluginCommand for Union {
             Value::Custom { .. } => NuDataFrame::try_from_value(plugin, &other)?.into_df(),
             Value::String { val, .. } => plugin.block_on(plugin.ctx.table(val.as_str()), span)?,
             _ => {
-                return Err(shell(
-                    span,
-                    "invalid union input",
-                    "expected a dataframe handle or catalog table name",
-                )
-                .into());
+                return Err(LabeledError::new("invalid union input")
+                    .with_label("expected a dataframe handle or catalog table name", span));
             }
         };
         let out = if call.has_flag("distinct")? {

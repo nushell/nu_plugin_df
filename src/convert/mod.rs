@@ -8,7 +8,7 @@ pub use to_nu::collect_to_nu;
 
 use datafusion::arrow::array::RecordBatch;
 use datafusion::prelude::{DataFrame, SessionContext};
-use nu_protocol::{ShellError, Span};
+use nu_protocol::{LabeledError, Span};
 
 use crate::error::from_datafusion;
 
@@ -16,13 +16,11 @@ pub fn dataframe_from_batches(
     ctx: &SessionContext,
     batches: Vec<RecordBatch>,
     span: Span,
-) -> Result<DataFrame, ShellError> {
+) -> Result<DataFrame, LabeledError> {
     if batches.is_empty() {
-        return Err(crate::error::shell(
-            span,
-            "empty dataframe",
-            "no record batches to load",
-        ));
+        return Err(
+            LabeledError::new("empty dataframe").with_label("no record batches to load", span)
+        );
     }
     ctx.read_batches(batches)
         .map_err(|e| from_datafusion(e, span))

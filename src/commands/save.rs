@@ -9,7 +9,6 @@ use nu_plugin::{EngineInterface, EvaluatedCall, PluginCommand};
 use nu_protocol::{Example, LabeledError, PipelineData, Signature, SyntaxShape, Type, Value};
 
 use crate::commands::category;
-use crate::error::shell;
 use crate::input::resolve_df;
 use crate::plugin::DfPlugin;
 use crate::values::NuDataFusionType;
@@ -61,12 +60,10 @@ impl PluginCommand for Save {
         let path: String = call.req(0)?;
         let force = call.has_flag("force")?;
         if Path::new(&path).exists() && !force {
-            return Err(shell(
-                span,
-                "file exists",
+            return Err(LabeledError::new("file exists").with_label(
                 format!("'{path}' already exists; pass --force to overwrite"),
-            )
-            .into());
+                span,
+            ));
         }
         let kind = infer_kind(&path, call.get_flag::<String>("type")?.as_deref(), span)?;
         let df = resolve_df(plugin, input, span)?;
@@ -108,7 +105,7 @@ fn infer_kind(
     path: &str,
     override_ty: Option<&str>,
     span: nu_protocol::Span,
-) -> Result<OutKind, nu_protocol::ShellError> {
+) -> Result<OutKind, LabeledError> {
     let t = override_ty.map(|s| s.to_ascii_lowercase()).or_else(|| {
         Path::new(path)
             .extension()
@@ -120,11 +117,8 @@ fn infer_kind(
         Some("csv" | "tsv") => Ok(OutKind::Csv),
         Some("ndjson" | "jsonl" | "json") => Ok(OutKind::Ndjson),
         Some("arrow" | "ipc" | "feather") => Ok(OutKind::Arrow),
-        _ => Err(shell(
-            span,
-            "unknown file type",
-            "pass --type parquet|csv|ndjson|arrow",
-        )),
+        _ => Err(LabeledError::new("unknown file type")
+            .with_label("pass --type parquet|csv|ndjson|arrow", span)),
     }
 }
 

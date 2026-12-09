@@ -2,9 +2,9 @@ use std::collections::BTreeMap;
 use std::sync::Mutex;
 
 use datafusion::prelude::{DataFrame, SessionContext};
-use nu_protocol::{ShellError, Span, shell_error::generic::GenericError};
+use nu_protocol::{LabeledError, Span};
 
-use crate::error::{from_datafusion, shell};
+use crate::error::from_datafusion;
 
 const THIS_TABLE: &str = "this";
 
@@ -17,30 +17,27 @@ pub struct Catalog {
 impl Catalog {
     fn lock(
         &self,
-    ) -> Result<std::sync::MutexGuard<'_, BTreeMap<String, Option<String>>>, ShellError> {
-        self.names.lock().map_err(|e| {
-            ShellError::Generic(GenericError::new_internal(
-                format!("error acquiring catalog lock: {e}"),
-                "",
-            ))
-        })
+    ) -> Result<std::sync::MutexGuard<'_, BTreeMap<String, Option<String>>>, LabeledError> {
+        self.names
+            .lock()
+            .map_err(|e| LabeledError::new(format!("error acquiring catalog lock: {e}")))
     }
 
-    pub fn list(&self) -> Result<Vec<(String, Option<String>)>, ShellError> {
+    pub fn list(&self) -> Result<Vec<(String, Option<String>)>, LabeledError> {
         let lock = self.lock()?;
         Ok(lock.iter().map(|(k, v)| (k.clone(), v.clone())).collect())
     }
 
-    pub fn contains(&self, name: &str) -> Result<bool, ShellError> {
+    pub fn contains(&self, name: &str) -> Result<bool, LabeledError> {
         Ok(self.lock()?.contains_key(name))
     }
 
-    pub fn insert(&self, name: String, source: Option<String>) -> Result<(), ShellError> {
+    pub fn insert(&self, name: String, source: Option<String>) -> Result<(), LabeledError> {
         self.lock()?.insert(name, source);
         Ok(())
     }
 
-    pub fn remove(&self, name: &str) -> Result<bool, ShellError> {
+    pub fn remove(&self, name: &str) -> Result<bool, LabeledError> {
         Ok(self.lock()?.remove(name).is_some())
     }
 }
@@ -53,12 +50,11 @@ pub fn register_table(
     source: Option<String>,
     force: bool,
     span: Span,
-) -> Result<(), ShellError> {
+) -> Result<(), LabeledError> {
     if !force && catalog.contains(name)? {
-        return Err(shell(
-            span,
-            "table already registered",
+        return Err(LabeledError::new("table already registered").with_label(
             format!("a table named '{name}' is already in the catalog; use --force to replace it"),
+            span,
         ));
     }
     if ctx.table_exist(name).unwrap_or(false) {
@@ -75,13 +71,10 @@ pub fn unregister_table(
     catalog: &Catalog,
     name: &str,
     span: Span,
-) -> Result<(), ShellError> {
+) -> Result<(), LabeledError> {
     if !catalog.contains(name)? {
-        return Err(shell(
-            span,
-            "table not found",
-            format!("no table named '{name}' is registered"),
-        ));
+        return Err(LabeledError::new("table not found")
+            .with_label(format!("no table named '{name}' is registered"), span));
     }
     ctx.deregister_table(name)
         .map_err(|e| from_datafusion(e, span))?;
@@ -100,7 +93,7 @@ impl ThisGuard {
         catalog: &Catalog,
         df: DataFrame,
         span: Span,
-    ) -> Result<Self, ShellError> {
+    ) -> Result<Self, LabeledError> {
         let had_user_this = catalog.contains(THIS_TABLE)?;
         if ctx.table_exist(THIS_TABLE).unwrap_or(false) {
             let _ = ctx.deregister_table(THIS_TABLE);
