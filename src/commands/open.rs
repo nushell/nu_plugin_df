@@ -28,7 +28,7 @@ impl PluginCommand for Open {
     }
 
     fn description(&self) -> &str {
-        "Lazily scan parquet, csv, ndjson, or arrow IPC. Directories and globs work for parquet."
+        "Lazily scan parquet, csv, ndjson, or arrow IPC. Directories and globs need --type unless the glob ends in a file extension."
     }
 
     fn extra_description(&self) -> &str {
@@ -92,6 +92,7 @@ impl PluginCommand for Open {
             &expanded_path,
             call.get_flag::<String>("type")?.as_deref(),
             span,
+            path.span,
         )?;
         let url = table_url(&path.item, Path::new(&cwd), path.span)?;
         let df = scan(plugin, url, &path_string, kind, call, span)?;
@@ -127,30 +128,44 @@ fn file_kind(
     path: &Path,
     override_ty: Option<&str>,
     span: nu_protocol::Span,
+    path_span: nu_protocol::Span,
 ) -> Result<FileKind, nu_protocol::ShellError> {
+    const TYPES: &str = "parquet|csv|tsv|ndjson|json|arrow";
     if let Some(t) = override_ty {
         return parse_kind(t, span);
     }
     if path.is_dir() {
-        return Ok(FileKind::Parquet);
+        return Err(shell(
+            path_span,
+            "cannot infer file type of a directory",
+            format!("pass --type {TYPES}"),
+        ));
     }
-    let ext = path
-        .extension()
-        .and_then(|e| e.to_str())
-        .unwrap_or("")
-        .to_ascii_lowercase();
-    match ext.as_str() {
+    let Some(ext) = path.extension().and_then(|e| e.to_str()) else {
+        // Only the last component: parent directories (e.g. the working
+        // directory) may legitimately contain glob characters.
+        let is_glob = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(|n| n.contains(['?', '*', '[']));
+        let error = if is_glob {
+            "cannot infer file type of a glob without a file extension"
+        } else {
+            "cannot infer file type of a path without a file extension"
+        };
+        return Err(shell(path_span, error, format!("pass --type {TYPES}")));
+    };
+    match ext.to_ascii_lowercase().as_str() {
         "parquet" | "pq" => Ok(FileKind::Parquet),
         "csv" => Ok(FileKind::Csv),
         "tsv" => Ok(FileKind::Tsv),
         "jsonl" | "ndjson" => Ok(FileKind::Ndjson),
         "json" => Ok(FileKind::Json),
         "arrow" | "ipc" | "feather" => Ok(FileKind::Arrow),
-        _ if path.to_str().map(|s| s.contains('*')).unwrap_or(false) => Ok(FileKind::Parquet),
-        _ => Err(shell(
-            span,
-            "unknown file type",
-            "pass --type parquet|csv|ndjson|json|arrow",
+        other => Err(shell(
+            path_span,
+            format!("unknown file extension '.{other}'"),
+            format!("pass --type {TYPES}"),
         )),
     }
 }
@@ -364,5 +379,22 @@ mod tests {
         let (_tmp, dir) = bracket_dir();
         let url = table_url(Path::new("*.csv"), &dir, Span::test_data()).expect("url");
         assert_eq!(count_rows(url), 3);
+    }
+
+    fn kind_error(path: &Path) -> String {
+        match file_kind(path, None, Span::test_data(), Span::test_data()) {
+            Ok(_) => panic!("expected an error for {path:?}"),
+            Err(e) => e.to_string(),
+        }
+    }
+
+    #[test]
+    fn file_kind_errors_are_specific() {
+        let (_tmp, dir) = bracket_dir();
+        assert!(kind_error(&dir).contains("directory"));
+        assert!(kind_error(&dir.join("*")).contains("glob without a file extension"));
+        assert!(kind_error(&dir.join("README")).contains("path without a file extension"));
+        assert!(kind_error(&dir.join("notes.txt")).contains("'.txt'"));
+        assert!(file_kind(&dir, Some("csv"), Span::test_data(), Span::test_data()).is_ok());
     }
 }
