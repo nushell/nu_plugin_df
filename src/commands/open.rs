@@ -1,8 +1,9 @@
 use std::path::{Path, PathBuf};
 
 use datafusion::prelude::{CsvReadOptions, DataFrame, JsonReadOptions, ParquetReadOptions};
+use nu_path::expand_path_with;
 use nu_plugin::{EngineInterface, EvaluatedCall, PluginCommand};
-use nu_protocol::{Example, LabeledError, PipelineData, Signature, SyntaxShape, Type};
+use nu_protocol::{Example, LabeledError, PipelineData, Signature, Spanned, SyntaxShape, Type};
 
 use crate::commands::category;
 use crate::error::shell;
@@ -70,16 +71,28 @@ impl PluginCommand for Open {
         _input: PipelineData,
     ) -> Result<PipelineData, LabeledError> {
         let span = call.head;
-        let path: String = call.req(0)?;
-        let kind = file_kind(&path, call.get_flag::<String>("type")?.as_deref(), span)?;
-        let df = scan(plugin, &path, kind, call, span)?;
+        let path: Spanned<PathBuf> = call.req(0)?;
+        let expanded_path = expand_path_with(&path.item, engine.get_current_dir()?, true);
+        let path_string = expanded_path
+            .to_str()
+            .ok_or(
+                LabeledError::new(format!("Invalid path: {:?}", path.item))
+                    .with_label("path", path.span),
+            )?
+            .to_string();
+        let kind = file_kind(
+            &expanded_path,
+            call.get_flag::<String>("type")?.as_deref(),
+            span,
+        )?;
+        let df = scan(plugin, &path_string, kind, call, span)?;
         if let Some(name) = call.get_flag::<String>("as")? {
             register_table(
                 &plugin.ctx,
                 &plugin.catalog,
                 &name,
                 df.clone(),
-                Some(path.clone()),
+                Some(path_string),
                 false,
                 span,
             )?;
@@ -102,18 +115,17 @@ enum FileKind {
 }
 
 fn file_kind(
-    path: &str,
+    path: &Path,
     override_ty: Option<&str>,
     span: nu_protocol::Span,
 ) -> Result<FileKind, nu_protocol::ShellError> {
     if let Some(t) = override_ty {
         return parse_kind(t, span);
     }
-    let p = Path::new(path);
-    if p.is_dir() {
+    if path.is_dir() {
         return Ok(FileKind::Parquet);
     }
-    let ext = p
+    let ext = path
         .extension()
         .and_then(|e| e.to_str())
         .unwrap_or("")
@@ -125,7 +137,7 @@ fn file_kind(
         "jsonl" | "ndjson" => Ok(FileKind::Ndjson),
         "json" => Ok(FileKind::Json),
         "arrow" | "ipc" | "feather" => Ok(FileKind::Arrow),
-        _ if path.contains('*') => Ok(FileKind::Parquet),
+        _ if path.to_str().map(|s| s.contains('*')).unwrap_or(false) => Ok(FileKind::Parquet),
         _ => Err(shell(
             span,
             "unknown file type",

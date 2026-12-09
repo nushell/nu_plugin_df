@@ -19,6 +19,7 @@ name = "nu_plugin_df"
 path = "src/main.rs"
 
 [dependencies]
+nu-path = "0.117.0"
 nu-plugin = "0.117.0"
 nu-protocol = "0.117.0"
 
